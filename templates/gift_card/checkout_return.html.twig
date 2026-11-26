@@ -1,0 +1,25 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Suivi du paiement | L’Empreinte{% endblock %}
+
+{% block body %}
+    <main class="mx-auto max-w-2xl px-6 py-16 text-zen-ink">
+        <h1 class="mb-3 font-cormorant text-5xl">Suivi du paiement de test</h1>
+        {% set labels = {
+            PENDING: 'En attente de confirmation du paiement.',
+            CONFIRMED: 'Paiement confirmé. Votre carte cadeau a été créée.',
+            FAILED: 'Le paiement a échoué.',
+            EXPIRED: 'La session de paiement a expiré.',
+            CANCELLED: 'Le paiement a été annulé.',
+            REFUNDED: 'Le paiement a été remboursé.'
+        } %}
+        <p class="mb-4">{{ labels[status.value] }}</p>
+        {% if canCancel %}
+            <form method="post" action="{{ path('app_gift_card_checkout_cancel', {key: key}) }}">
+                <input type="hidden" name="_token" value="{{ csrf_token('cancel_gift_card_' ~ key) }}">
+                <button type="submit" class="rounded bg-zen-forest px-5 py-3 text-white">Annuler le paiement</button>
+            </form>
+        {% endif %}
+        <p class="mt-4"><a href="{{ path('app_gift_card_new') }}">Revenir aux cartes cadeaux</a></p>
+    </main>
+{% endblock %}

@@ -5,6 +5,8 @@ WORKDIR /app
 # Extensions PHP nécessaires à Symfony et PostgreSQL
 RUN install-php-extensions \
     pdo_pgsql \
+    curl \
+    mbstring \
     intl \
     gd \
     zip \

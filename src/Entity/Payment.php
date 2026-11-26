@@ -45,6 +45,23 @@ class Payment
     #[ORM\JoinColumn(nullable: true)]
     private ?GiftCard $giftCard = null;
 
+    #[ORM\Column(length: 255, unique: true, nullable: true)]
+    private ?string $stripeCheckoutSessionId = null;
+
+    #[ORM\Column(length: 255, unique: true, nullable: true)]
+    private ?string $stripePaymentIntentId = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $checkoutStartedAt = null;
+
+    public function getStripeCheckoutSessionId(): ?string { return $this->stripeCheckoutSessionId; }
+    public function setStripeCheckoutSessionId(string $id): void { $this->stripeCheckoutSessionId = $id; }
+    public function getStripePaymentIntentId(): ?string { return $this->stripePaymentIntentId; }
+    public function setStripePaymentIntentId(string $id): void { $this->stripePaymentIntentId = $id; }
+    public function getCheckoutStartedAt(): ?\DateTimeImmutable { return $this->checkoutStartedAt; }
+    public function markCheckoutStarted(\DateTimeImmutable $at): void { $this->checkoutStartedAt ??= $at; }
+    public function setGiftCard(GiftCard $card): void { $this->giftCard = $card; }
+
     public function getGiftCardRequestKey(): ?string { return $this->giftCardRequestKey; }
     public function getExpectedAmountCents(): ?int { return $this->expectedAmountCents; }
     public function getGiftCardDetails(): ?array { return $this->giftCardDetails; }

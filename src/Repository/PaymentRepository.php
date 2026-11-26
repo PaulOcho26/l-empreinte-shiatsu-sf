@@ -5,6 +5,7 @@ namespace App\Repository;
 use App\Entity\Payment;
 use App\Enum\GiftCardPaymentStatus;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
+use Doctrine\DBAL\LockMode;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\Persistence\ManagerRegistry;
 use Symfony\Component\Uid\Uuid;
@@ -15,6 +16,26 @@ class PaymentRepository extends ServiceEntityRepository
     public function __construct(ManagerRegistry $registry)
     {
         parent::__construct($registry, Payment::class);
+    }
+
+    /** @template T
+     * @param callable(Payment): T $operation
+     * @return T|null
+     */
+    public function withLockedGiftCardPurchase(string $requestKey, callable $operation): mixed
+    {
+        $entityManager = $this->getEntityManager();
+
+        return $entityManager->wrapInTransaction(function () use ($entityManager, $requestKey, $operation): mixed {
+            $payment = $this->findOneBy(['giftCardRequestKey' => $requestKey]);
+            if ($payment === null) {
+                return null;
+            }
+
+            $entityManager->refresh($payment, LockMode::PESSIMISTIC_WRITE);
+
+            return $operation($payment);
+        });
     }
 
     /**

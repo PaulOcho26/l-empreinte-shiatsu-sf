@@ -3,6 +3,8 @@
 namespace App\Service\GiftCard;
 
 use App\Entity\GiftCard;
+use App\Entity\Payment;
+use App\Enum\GiftCardPaymentStatus;
 use App\Enum\GiftCardStatus;
 use App\Repository\PaymentRepository;
 use Doctrine\DBAL\LockMode;
@@ -21,9 +23,14 @@ final class GiftCardService
         private readonly int $minimumCents,
         #[Autowire('%env(int:GIFT_CARD_MAX_AMOUNT_CENTS)%')]
         private readonly int $maximumCents,
+        #[Autowire('%env(int:GIFT_CARD_VALIDITY_DAYS)%')]
+        private readonly int $validityDays = 365,
     ) {
         if ($minimumCents < 1 || $maximumCents < $minimumCents || $maximumCents > 9_999_999_999) {
             throw new \InvalidArgumentException('Les bornes des cartes cadeaux sont invalides.');
+        }
+        if ($validityDays < 1) {
+            throw new \InvalidArgumentException('La durée de validité doit être strictement positive.');
         }
     }
 
@@ -68,6 +75,35 @@ final class GiftCardService
     private static function formatEuros(int $cents, string $separator = '.'): string
     {
         return sprintf('%d%s%02d', intdiv($cents, 100), $separator, $cents % 100);
+    }
+
+    /** Call inside the transaction that locks the payment and records its confirmation. */
+    public function issueForConfirmedPayment(Payment $payment): void
+    {
+        if ($payment->getGiftCardPaymentStatus() !== GiftCardPaymentStatus::CONFIRMED
+            || $payment->getStripePaymentIntentId() === null) {
+            throw new \LogicException('L’émission exige un paiement confirmé.');
+        }
+        if ($payment->getGiftCard() !== null) {
+            return;
+        }
+
+        $details = $payment->getGiftCardDetails();
+        $now = new \DateTimeImmutable();
+        $card = (new GiftCard())
+            ->setAmount($payment->getAmount())
+            ->setRecipientName($details['recipientName'])
+            ->setMessage($details['message'])
+            ->setPurchaser($payment->getPayer())
+            ->setCode(strtoupper(bin2hex(random_bytes(16))))
+            ->setCreatedAt($now)
+            ->setExpiresAt($now->add(new \DateInterval("P{$this->validityDays}D")));
+        $card->setPurchaserName($details['purchaserName']);
+        $card->setPurchaserEmail($details['purchaserEmail']);
+        $card->setStatus(GiftCardStatus::AVAILABLE);
+
+        $this->entityManager->persist($card);
+        $payment->setGiftCard($card);
     }
 
     /** Returns the status observed under lock before any transition. */

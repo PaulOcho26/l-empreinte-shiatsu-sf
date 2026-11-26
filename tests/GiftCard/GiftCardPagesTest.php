@@ -3,6 +3,7 @@
 namespace App\Tests\GiftCard;
 
 use App\Repository\PaymentRepository;
+use App\Service\GiftCard\Stripe\CheckoutClient;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 
@@ -17,7 +18,7 @@ final class GiftCardPagesTest extends WebTestCase
         self::assertSelectorTextContains('h1', 'Offrir une carte cadeau');
         self::assertSelectorExists('input[name="gift_card[_token]"]');
 
-        $form = $crawler->selectButton('Enregistrer ma demande')->form([
+        $form = $crawler->selectButton('Payer avec Stripe en mode test')->form([
             'gift_card[amount]' => '0,00',
             'gift_card[purchaserName]' => 'Camille',
             'gift_card[purchaserEmail]' => 'camille@example.com',
@@ -41,8 +42,14 @@ final class GiftCardPagesTest extends WebTestCase
         $payments = $this->createMock(PaymentRepository::class);
         $container->set(PaymentRepository::class, $payments);
 
+        $payment = GiftCardCheckoutTest::purchase();
+        $payments->method('withLockedGiftCardPurchase')->willReturnCallback(static fn (string $key, callable $fn) => $fn($payment));
+        $payments->method('findOneBy')->willReturn($payment);
+        $stripe = $this->createMock(CheckoutClient::class);
+        $container->set(CheckoutClient::class, $stripe);
+
         $crawler = $client->request('GET', '/cartes-cadeaux');
-        $form = $crawler->selectButton('Enregistrer ma demande')->form([
+        $form = $crawler->selectButton('Payer avec Stripe en mode test')->form([
             'gift_card[amount]' => '85,50',
             'gift_card[purchaserName]' => 'Camille',
             'gift_card[purchaserEmail]' => 'camille@example.com',
@@ -51,6 +58,11 @@ final class GiftCardPagesTest extends WebTestCase
 
         $key = $form->getValues()['gift_card[requestKey]'];
         self::assertMatchesRegularExpression('/^[0-9a-f]{32}$/', $key);
+        (new \ReflectionProperty($payment, 'giftCardRequestKey'))->setValue($payment, $key);
+        $session = GiftCardCheckoutTest::session('open', 'unpaid');
+        $session['metadata']['gift_card_purchase'] = $key;
+        $stripe->expects(self::once())->method('create')->willReturn($session);
+        $stripe->expects(self::once())->method('retrieve')->willReturn($session);
         $payments->expects(self::exactly(3))->method('reserveGiftCardPurchase')
             ->willReturnCallback(static function (string $requestKey, int $cents, string $amount, $payer, array $details) use ($key): bool {
                 self::assertSame($key, $requestKey);
@@ -64,17 +76,34 @@ final class GiftCardPagesTest extends WebTestCase
             });
 
         $client->submit($form, serverParameters: ['HTTP_ORIGIN' => 'http://localhost']);
-        self::assertResponseRedirects('/cartes-cadeaux', 303);
-        $client->followRedirect();
-        self::assertSelectorTextContains('.flash-message', 'Votre demande est enregistrée.');
+        self::assertResponseRedirects(GiftCardCheckoutTest::URL, 303);
+
+        $client->request('GET', '/cartes-cadeaux/'.$key.'/retour', ['paid' => '1', 'annulation' => '1']);
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('main', 'En attente de confirmation du paiement.');
+        self::assertNull($payment->getGiftCard());
 
         $client->submit($form, serverParameters: ['HTTP_ORIGIN' => 'http://localhost']);
-        self::assertResponseRedirects('/cartes-cadeaux', 303);
+        self::assertResponseRedirects(GiftCardCheckoutTest::URL, 303);
 
         $client->submit($form, ['gift_card[recipientName]' => 'Maëlys'], ['HTTP_ORIGIN' => 'http://localhost']);
         self::assertResponseStatusCodeSame(422);
         self::assertSelectorTextContains('main', 'Ce formulaire a déjà servi');
         self::assertCount(0, $transport->getSent());
+    }
+
+    public function testWebhookRejectsAnUnauthenticatedPayload(): void
+    {
+        $client = self::createClient();
+        $stripe = $this->createMock(CheckoutClient::class);
+        $stripe->expects(self::once())->method('verifyEvent')->with('{"event":1}', 'invalid')
+            ->willThrowException(new \InvalidArgumentException());
+        $stripe->expects(self::never())->method('retrieve');
+        self::getContainer()->set(CheckoutClient::class, $stripe);
+
+        $client->request('POST', '/webhooks/stripe/cartes-cadeaux', server: ['HTTP_STRIPE_SIGNATURE' => 'invalid'], content: '{"event":1}');
+
+        self::assertResponseStatusCodeSame(400);
     }
 
     public function testAdminListRequiresAuthentication(): void
