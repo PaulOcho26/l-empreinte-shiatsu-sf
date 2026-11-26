@@ -3,9 +3,13 @@
 namespace App\Tests\GiftCard;
 
 use App\Entity\GiftCard;
+use App\Entity\GiftCardDelivery;
 use App\Entity\Payment;
 use App\Enum\GiftCardPaymentStatus as Status;
+use App\Message\DeliverGiftCard;
 use App\Repository\PaymentRepository;
+use App\Service\GiftCard\GiftCardDeliveryService;
+use App\Service\GiftCard\GiftCardPdf;
 use App\Service\GiftCard\GiftCardService;
 use App\Service\GiftCard\Stripe\CheckoutClient;
 use App\Service\GiftCard\Stripe\GiftCardCheckout;
@@ -13,6 +17,9 @@ use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Mailer\Transport\TransportInterface;
+use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Validator\Validator\ValidatorInterface;
 
 final class GiftCardCheckoutTest extends TestCase
@@ -79,8 +86,28 @@ final class GiftCardCheckoutTest extends TestCase
         );
         $stripe->expects(self::once())->method('retrieve')->with(self::SESSION)->willReturn($session);
         $entityManager = $this->createMock(EntityManagerInterface::class);
-        $entityManager->expects(self::once())->method('persist')->with(self::isInstanceOf(GiftCard::class));
-        $checkout = $this->checkout($payment, $stripe, $entityManager);
+        $delivery = null;
+        $entityManager->expects(self::exactly(2))->method('persist')->willReturnCallback(static function ($entity) use (&$delivery): void {
+            if ($entity instanceof GiftCard) {
+                (new \ReflectionProperty($entity, 'id'))->setValue($entity, 123);
+            } else {
+                self::assertInstanceOf(GiftCardDelivery::class, $entity);
+                $delivery = $entity;
+            }
+        });
+        $entityManager->method('find')->willReturnCallback(static function (string $class, array $id) use (&$delivery): ?GiftCardDelivery {
+            self::assertSame(GiftCardDelivery::class, $class);
+            self::assertSame(['card' => 123], $id);
+
+            return $delivery;
+        });
+        $bus = $this->createMock(MessageBusInterface::class);
+        $bus->expects(self::once())->method('dispatch')->willReturnCallback(static function (DeliverGiftCard $message): Envelope {
+            self::assertSame(self::KEY, $message->purchaseKey);
+
+            return new Envelope($message);
+        });
+        $checkout = $this->checkout($payment, $stripe, $entityManager, $bus);
 
         $checkout->receive('payload', 'signature');
         $code = $payment->getGiftCard()?->getCode();
@@ -222,13 +249,26 @@ final class GiftCardCheckoutTest extends TestCase
         return ['livemode' => false, 'type' => $type, 'data' => ['object' => $session]];
     }
 
-    private function checkout(Payment $payment, CheckoutClient $stripe, EntityManagerInterface $entityManager): GiftCardCheckout
+    private function checkout(Payment $payment, CheckoutClient $stripe, EntityManagerInterface $entityManager, ?MessageBusInterface $bus = null): GiftCardCheckout
     {
         $repository = $this->createStub(PaymentRepository::class);
         $repository->method('withLockedGiftCardPurchase')->willReturnCallback(static fn (string $key, callable $fn) => $fn($payment));
         $giftCards = new GiftCardService($entityManager, $this->createStub(ValidatorInterface::class), $repository, 50, 100000);
 
-        return new GiftCardCheckout($repository, $stripe, $giftCards, 'http://localhost:8000');
+        if ($bus === null) {
+            $bus = $this->createMock(MessageBusInterface::class);
+            $bus->expects(self::never())->method('dispatch');
+        }
+        $delivery = new GiftCardDeliveryService(
+            $entityManager,
+            $repository,
+            $bus,
+            new GiftCardPdf(dirname(__DIR__, 2)),
+            $this->createStub(TransportInterface::class),
+            'smtp://localhost',
+        );
+
+        return new GiftCardCheckout($repository, $stripe, $giftCards, $delivery, 'http://localhost:8000');
     }
 
     private function neverPersist(): EntityManagerInterface&MockObject

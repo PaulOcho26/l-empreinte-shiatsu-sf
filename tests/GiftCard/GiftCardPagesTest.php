@@ -2,9 +2,11 @@
 
 namespace App\Tests\GiftCard;
 
+use App\Message\DeliverGiftCard;
 use App\Repository\PaymentRepository;
 use App\Service\GiftCard\Stripe\CheckoutClient;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 
 final class GiftCardPagesTest extends WebTestCase
@@ -104,6 +106,20 @@ final class GiftCardPagesTest extends WebTestCase
         $client->request('POST', '/webhooks/stripe/cartes-cadeaux', server: ['HTTP_STRIPE_SIGNATURE' => 'invalid'], content: '{"event":1}');
 
         self::assertResponseStatusCodeSame(400);
+    }
+
+    public function testDeliveryMessageIsRoutedToTheDedicatedMessengerQueue(): void
+    {
+        self::bootKernel();
+        $container = self::getContainer();
+        $transport = new InMemoryTransport();
+        $container->set('messenger.transport.gift_cards', $transport);
+
+        $message = new DeliverGiftCard(GiftCardCheckoutTest::KEY);
+        $container->get(MessageBusInterface::class)->dispatch($message);
+
+        self::assertCount(1, $transport->getSent());
+        self::assertSame($message, $transport->getSent()[0]->getMessage());
     }
 
     public function testAdminListRequiresAuthentication(): void

@@ -66,3 +66,20 @@ Une fois que tu as déplacé le fichier et collé le texte, n'oublie pas de fair
 git add README.md
 git commit -m "docs: ajout du README professionnel"
 ```
+
+### Livraison des cartes cadeaux
+
+Après application des migrations, configurer `MAILER_DSN` dans `.env.local` avec le transport SMTP de test, puis lancer le worker dédié dans le même environnement que l’application.
+
+```bash
+php bin/console messenger:consume gift_cards
+```
+
+Le worker utilise la table Messenger existante. Après épuisement des tentatives automatiques, identifier le message `DeliverGiftCard` dans la file d’échec, corriger l’incident puis relancer ce message par son identifiant.
+
+```bash
+php bin/console messenger:failed:show
+php bin/console messenger:failed:retry <id>
+```
+
+La reprise utilise la carte émise et son PDF de référence s’il est déjà enregistré. Un envoi réussi indique que le transport a accepté le message. En cas d’arrêt entre cette acceptation et l’enregistrement du succès, un nouvel envoi du même PDF reste possible.

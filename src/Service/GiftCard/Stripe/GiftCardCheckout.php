@@ -6,6 +6,7 @@ use App\Entity\Payment;
 use App\Enum\GiftCardPaymentStatus as Status;
 use App\Repository\PaymentRepository;
 use App\Service\GiftCard\GiftCardService;
+use App\Service\GiftCard\GiftCardDeliveryService;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
 final class GiftCardCheckout
@@ -21,6 +22,7 @@ final class GiftCardCheckout
         private readonly PaymentRepository $payments,
         private readonly CheckoutClient $client,
         private readonly GiftCardService $giftCards,
+        private readonly GiftCardDeliveryService $delivery,
         #[Autowire('%env(STRIPE_TEST_RETURN_BASE_URL)%')]
         private readonly string $baseUrl,
     ) {
@@ -133,7 +135,12 @@ final class GiftCardCheckout
             }
 
             $status = $payment->getGiftCardPaymentStatus();
-            if ($status === Status::CONFIRMED || $status === Status::REFUNDED) {
+            if ($status === Status::CONFIRMED) {
+                $this->delivery->schedule($payment);
+
+                return;
+            }
+            if ($status === Status::REFUNDED) {
                 return;
             }
 
@@ -161,6 +168,7 @@ final class GiftCardCheckout
                 $payment->setStripePaymentIntentId($intentId);
                 $payment->setStatus(Status::CONFIRMED->value);
                 $this->giftCards->issueForConfirmedPayment($payment);
+                $this->delivery->schedule($payment);
 
                 return;
             }

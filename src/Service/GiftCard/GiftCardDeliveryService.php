@@ -1,0 +1,138 @@
+<?php
+
+namespace App\Service\GiftCard;
+
+use App\Entity\GiftCard;
+use App\Entity\GiftCardDelivery;
+use App\Entity\Payment;
+use App\Enum\GiftCardDeliveryStatus as DeliveryStatus;
+use App\Enum\GiftCardPaymentStatus;
+use App\Message\DeliverGiftCard;
+use App\Repository\PaymentRepository;
+use Doctrine\ORM\EntityManagerInterface;
+use Symfony\Bridge\Twig\Mime\TemplatedEmail;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Symfony\Component\Mailer\Transport\TransportInterface;
+use Symfony\Component\Messenger\Attribute\AsMessageHandler;
+use Symfony\Component\Messenger\MessageBusInterface;
+use Symfony\Component\Mime\Address;
+
+final class GiftCardDeliveryService
+{
+    public function __construct(
+        private readonly EntityManagerInterface $entityManager,
+        private readonly PaymentRepository $payments,
+        private readonly MessageBusInterface $bus,
+        private readonly GiftCardPdf $pdf,
+        #[Autowire(service: 'mailer.transports')]
+        private readonly TransportInterface $transport,
+        #[Autowire('%env(MAILER_DSN)%')]
+        private readonly string $mailerDsn,
+    ) {
+    }
+
+    /** The caller holds the payment lock and commits the Doctrine queue entry with the purchase. */
+    public function schedule(Payment $payment): void
+    {
+        $card = $payment->getGiftCard();
+        if ($payment->getGiftCardPaymentStatus() !== GiftCardPaymentStatus::CONFIRMED
+            || $payment->getStripePaymentIntentId() === null || $card === null) {
+            throw new \LogicException('La livraison exige une carte liée à un paiement confirmé.');
+        }
+        if ($card->getId() !== null && $this->findDelivery($card) !== null) {
+            return;
+        }
+
+        $this->entityManager->persist(new GiftCardDelivery($card));
+        $this->bus->dispatch(new DeliverGiftCard($payment->getGiftCardRequestKey()));
+    }
+
+    #[AsMessageHandler]
+    public function __invoke(DeliverGiftCard $message): void
+    {
+        // Each phase commits independently so an SMTP retry always reuses the saved PDF.
+        $this->process($message, function (GiftCard $card, GiftCardDelivery $delivery): ?\Throwable {
+            if ($delivery->getGenerationStatus() === DeliveryStatus::COMPLETED) {
+                return null;
+            }
+
+            try {
+                $delivery->recordPdf($this->pdf->render($card, true));
+            } catch (\Throwable $failure) {
+                $delivery->recordGenerationFailure();
+
+                return $failure;
+            }
+
+            return null;
+        });
+
+        $this->process($message, function (GiftCard $card, GiftCardDelivery $delivery): ?\Throwable {
+            if ($delivery->getSendStatus() === DeliveryStatus::COMPLETED) {
+                return null;
+            }
+
+            try {
+                $this->send($card, $delivery);
+                $delivery->recordSent();
+            } catch (\Throwable $failure) {
+                $delivery->recordSendFailure();
+
+                return $failure;
+            }
+
+            return null;
+        });
+    }
+
+    private function process(DeliverGiftCard $message, callable $phase): void
+    {
+        $failure = $this->payments->withLockedGiftCardPurchase($message->purchaseKey, function (Payment $payment) use ($phase): ?\Throwable {
+            $card = $payment->getGiftCard();
+            if ($payment->getGiftCardPaymentStatus() !== GiftCardPaymentStatus::CONFIRMED
+                || $payment->getStripePaymentIntentId() === null || $card === null) {
+                return null;
+            }
+            $delivery = $this->findDelivery($card);
+            if ($delivery === null) {
+                throw new \LogicException('Le suivi de livraison de la carte est introuvable.');
+            }
+            $this->entityManager->refresh($delivery);
+
+            return $phase($card, $delivery);
+        });
+
+        if ($failure !== null) {
+            throw $failure;
+        }
+    }
+
+    private function findDelivery(GiftCard $card): ?GiftCardDelivery
+    {
+        return $this->entityManager->find(GiftCardDelivery::class, ['card' => $card->getId()]);
+    }
+
+    private function send(GiftCard $card, GiftCardDelivery $delivery): void
+    {
+        if (strtolower((string) parse_url($this->mailerDsn, PHP_URL_SCHEME)) === 'null') {
+            throw new \RuntimeException('Le transport e-mail des cartes cadeaux est désactivé.');
+        }
+        $pdf = $delivery->getPdf() ?? throw new \LogicException('Le PDF de référence doit être généré avant l’envoi.');
+        $email = (new TemplatedEmail())
+            ->from(new Address('contact@l-empreinte.fr', 'L’Empreinte – Sandrine Tribhou'))
+            ->to($card->getPurchaserEmail())
+            ->subject('Votre carte cadeau L’Empreinte')
+            ->htmlTemplate('emails/gift_card.html.twig')
+            ->context([
+                'purchaserName' => $card->getPurchaserName(),
+                'recipientName' => $card->getRecipientName(),
+            ])
+            ->attach($pdf, 'carte-cadeau-l-empreinte.pdf', 'application/pdf');
+        $email->getHeaders()->addIdHeader('Message-ID', sprintf('gift-card-%d@l-empreinte.fr', $card->getId()));
+
+        // The Messenger worker sends synchronously so we record transport acceptance.
+        if ($this->transport->send($email) === null) {
+            throw new \RuntimeException('Le transport e-mail n’a pas accepté le message.');
+        }
+    }
+}

@@ -1,0 +1,175 @@
+<?php
+
+namespace App\Tests\GiftCard;
+
+use App\Entity\GiftCard;
+use App\Entity\GiftCardDelivery;
+use App\Entity\Payment;
+use App\Enum\GiftCardDeliveryStatus as Status;
+use App\Enum\GiftCardPaymentStatus;
+use App\Message\DeliverGiftCard;
+use App\Repository\PaymentRepository;
+use App\Service\GiftCard\GiftCardDeliveryService;
+use App\Service\GiftCard\GiftCardPdf;
+use Doctrine\ORM\EntityManagerInterface;
+use PHPUnit\Framework\TestCase;
+use Symfony\Bridge\Twig\Mime\TemplatedEmail;
+use Symfony\Component\Mailer\Envelope;
+use Symfony\Component\Mailer\Exception\TransportException;
+use Symfony\Component\Mailer\SentMessage;
+use Symfony\Component\Mailer\Transport\TransportInterface;
+use Symfony\Component\Messenger\MessageBusInterface;
+use Symfony\Component\Process\Exception\ProcessFailedException;
+
+final class GiftCardDeliveryTest extends TestCase
+{
+    public function testPdfFailureIsRecordedAndTheSameCardIsSentOnRetry(): void
+    {
+        [$payment, $card, $delivery] = $this->confirmedPurchase();
+        $message = new DeliverGiftCard($payment->getGiftCardRequestKey());
+        $transport = $this->createMock(TransportInterface::class);
+        $transport->expects(self::once())->method('send')->willReturnCallback(
+            static function (TemplatedEmail $email) use ($delivery): SentMessage {
+                self::assertSame(Status::COMPLETED, $delivery->getGenerationStatus());
+                self::assertSame('camille@example.test', $email->getTo()[0]->getAddress());
+                self::assertSame('emails/gift_card.html.twig', $email->getHtmlTemplate());
+                self::assertSame('Éléonore', $email->getContext()['recipientName']);
+                self::assertSame('application', $email->getAttachments()[0]->getMediaType());
+                self::assertSame($delivery->getPdf(), $email->getAttachments()[0]->getBody());
+                $email->html('<p>Carte cadeau</p>');
+
+                return new SentMessage($email, Envelope::create($email));
+            },
+        );
+
+        try {
+            ($this->service($payment, $delivery, $transport, __DIR__.'/missing-project'))($message);
+            self::fail('Le moteur PDF doit échouer.');
+        } catch (ProcessFailedException) {
+            self::assertSame(Status::FAILED, $delivery->getGenerationStatus());
+            self::assertNull($delivery->getPdf());
+            self::assertSame(Status::PENDING, $delivery->getSendStatus());
+        }
+
+        $work = $this->service($payment, $delivery, $transport, dirname(__DIR__, 2));
+        $work($message);
+        $contents = $delivery->getPdf();
+        self::assertStringStartsWith('%PDF-', $contents);
+        self::assertSame(Status::COMPLETED, $delivery->getSendStatus());
+        $work($message);
+        self::assertSame($contents, $delivery->getPdf());
+        self::assertSame($card, $payment->getGiftCard());
+        self::assertSame('EXISTING-CODE', $card->getCode());
+    }
+
+    public function testMailerFailureKeepsPdfAndRetryUsesSameAttachmentAndMessageId(): void
+    {
+        [$payment, $card, $delivery] = $this->confirmedPurchase();
+        $message = new DeliverGiftCard($payment->getGiftCardRequestKey());
+        $transport = $this->createMock(TransportInterface::class);
+        $attempt = 0;
+        $original = null;
+        $transport->expects(self::exactly(2))->method('send')->willReturnCallback(
+            static function (TemplatedEmail $email) use (&$attempt, &$original, $delivery): SentMessage {
+                self::assertSame(Status::COMPLETED, $delivery->getGenerationStatus());
+                self::assertSame(['gift-card-123@l-empreinte.fr'], $email->getHeaders()->get('Message-ID')->getBody());
+                if (++$attempt === 1) {
+                    $original = $email->getAttachments()[0]->getBody();
+
+                    throw new TransportException('Incident SMTP simulé');
+                }
+                self::assertSame($original, $email->getAttachments()[0]->getBody());
+                $email->html('<p>Carte cadeau</p>');
+
+                return new SentMessage($email, Envelope::create($email));
+            },
+        );
+
+        try {
+            ($this->service($payment, $delivery, $transport, dirname(__DIR__, 2)))($message);
+            self::fail('Le premier envoi doit échouer.');
+        } catch (TransportException $exception) {
+            self::assertSame('Incident SMTP simulé', $exception->getMessage());
+            self::assertSame(Status::FAILED, $delivery->getSendStatus());
+            self::assertSame($original, $delivery->getPdf());
+        }
+
+        // Using a broken render path proves the retry does not invoke the renderer at all.
+        $retry = $this->service($payment, $delivery, $transport, __DIR__.'/missing-project');
+        $retry($message);
+        $retry($message);
+        self::assertSame(Status::COMPLETED, $delivery->getSendStatus());
+        self::assertSame($original, $delivery->getPdf());
+        self::assertSame('EXISTING-CODE', $card->getCode());
+    }
+
+    public function testPendingPurchaseCannotBeDeliveredEvenIfAMessageIsReceived(): void
+    {
+        $payment = GiftCardCheckoutTest::purchase();
+        $transport = $this->createMock(TransportInterface::class);
+        $transport->expects(self::never())->method('send');
+        $worker = $this->service($payment, null, $transport, __DIR__.'/missing-project');
+        $worker(new DeliverGiftCard($payment->getGiftCardRequestKey()));
+        self::assertNull($payment->getGiftCard());
+    }
+
+    public function testDiscardingMailerCannotRecordASuccessfulSend(): void
+    {
+        [$payment, , $delivery] = $this->confirmedPurchase();
+        $delivery->recordPdf('%PDF-fixture');
+        $transport = $this->createMock(TransportInterface::class);
+        $transport->expects(self::never())->method('send');
+        $worker = $this->service($payment, $delivery, $transport, __DIR__.'/missing-project', 'null://default');
+
+        try {
+            $worker(new DeliverGiftCard($payment->getGiftCardRequestKey()));
+            self::fail('Un transport désactivé ne doit pas valider l’envoi.');
+        } catch (\RuntimeException $exception) {
+            self::assertSame('Le transport e-mail des cartes cadeaux est désactivé.', $exception->getMessage());
+            self::assertSame(Status::FAILED, $delivery->getSendStatus());
+            self::assertSame('%PDF-fixture', $delivery->getPdf());
+        }
+    }
+
+    /** @return array{Payment, GiftCard, GiftCardDelivery} */
+    private function confirmedPurchase(): array
+    {
+        $payment = GiftCardCheckoutTest::purchase(true);
+        $payment->setStatus(GiftCardPaymentStatus::CONFIRMED->value);
+        $payment->setStripePaymentIntentId('pi_fixture');
+        $card = (new GiftCard())
+            ->setCode('EXISTING-CODE')
+            ->setRecipientName('Éléonore')
+            ->setAmount('85.50')
+            ->setExpiresAt(new \DateTimeImmutable('2027-11-24'));
+        $card->setPurchaserName('Camille');
+        $card->setPurchaserEmail('camille@example.test');
+        (new \ReflectionProperty($card, 'id'))->setValue($card, 123);
+        $payment->setGiftCard($card);
+
+        return [$payment, $card, new GiftCardDelivery($card)];
+    }
+
+    private function service(
+        Payment $payment,
+        ?GiftCardDelivery $delivery,
+        TransportInterface $transport,
+        string $renderDirectory,
+        string $dsn = 'smtp://localhost',
+    ): GiftCardDeliveryService {
+        $entityManager = $this->createMock(EntityManagerInterface::class);
+        $entityManager->expects(self::never())->method('persist');
+        $entityManager->method('find')->willReturn($delivery);
+        $payments = $this->createStub(PaymentRepository::class);
+        $payments->method('withLockedGiftCardPurchase')->willReturnCallback(static fn (string $key, callable $fn) => $fn($payment));
+
+        return new GiftCardDeliveryService(
+            $entityManager,
+            $payments,
+            $this->createStub(MessageBusInterface::class),
+            new GiftCardPdf($renderDirectory),
+            $transport,
+            $dsn,
+        );
+    }
+}
