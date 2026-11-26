@@ -5,6 +5,7 @@ namespace App\Form;
 use App\Entity\GiftCard;
 use Symfony\Component\Form\AbstractType;
 use Symfony\Component\Form\Extension\Core\Type\EmailType;
+use Symfony\Component\Form\Extension\Core\Type\HiddenType;
 use Symfony\Component\Form\Extension\Core\Type\TextareaType;
 use Symfony\Component\Form\Extension\Core\Type\TextType;
 use Symfony\Component\Form\FormBuilderInterface;
@@ -15,6 +16,10 @@ final class GiftCardType extends AbstractType
     public function buildForm(FormBuilderInterface $builder, array $options): void
     {
         $builder
+            ->add('requestKey', HiddenType::class, [
+                'mapped' => false,
+                'data' => $options['request_key'],
+            ])
             ->add('amount', TextType::class, [
                 'label' => 'Montant en euros',
                 'attr' => ['inputmode' => 'decimal', 'placeholder' => '60,00', 'maxlength' => 11],
@@ -40,6 +45,7 @@ final class GiftCardType extends AbstractType
 
     public function configureOptions(OptionsResolver $resolver): void
     {
-        $resolver->setDefaults(['data_class' => GiftCard::class]);
+        $resolver->setDefaults(['data_class' => GiftCard::class, 'request_key' => null]);
+        $resolver->setAllowedTypes('request_key', ['null', 'string']);
     }
 }

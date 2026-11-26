@@ -2,6 +2,7 @@
 
 namespace App\Entity;
 
+use App\Enum\GiftCardPaymentStatus;
 use App\Repository\PaymentRepository;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
@@ -26,10 +27,33 @@ class Payment
     #[ORM\Column]
     private ?\DateTimeImmutable $createdAt = null;
 
-    // RELATION VERS L'ACHETEUR (Déjà prévue dans votre User.php)
     #[ORM\ManyToOne(inversedBy: 'payments')]
-    #[ORM\JoinColumn(nullable: false)]
+    #[ORM\JoinColumn(nullable: true)]
     private ?User $payer = null;
+
+    #[ORM\Column(length: 32, unique: true, nullable: true)]
+    private ?string $giftCardRequestKey = null;
+
+    #[ORM\Column(type: Types::BIGINT, nullable: true)]
+    private ?int $expectedAmountCents = null;
+
+    /** @var array{purchaserName: string, purchaserEmail: string, recipientName: string, message: ?string}|null */
+    #[ORM\Column(type: Types::JSONB, nullable: true)]
+    private ?array $giftCardDetails = null;
+
+    #[ORM\OneToOne]
+    #[ORM\JoinColumn(nullable: true)]
+    private ?GiftCard $giftCard = null;
+
+    public function getGiftCardRequestKey(): ?string { return $this->giftCardRequestKey; }
+    public function getExpectedAmountCents(): ?int { return $this->expectedAmountCents; }
+    public function getGiftCardDetails(): ?array { return $this->giftCardDetails; }
+    public function getGiftCard(): ?GiftCard { return $this->giftCard; }
+
+    public function getGiftCardPaymentStatus(): ?GiftCardPaymentStatus
+    {
+        return $this->giftCardRequestKey === null ? null : GiftCardPaymentStatus::from($this->status);
+    }
 
     public function getId(): ?int { return $this->id; }
 

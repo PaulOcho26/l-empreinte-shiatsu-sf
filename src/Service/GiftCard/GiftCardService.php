@@ -4,73 +4,70 @@ namespace App\Service\GiftCard;
 
 use App\Entity\GiftCard;
 use App\Enum\GiftCardStatus;
+use App\Repository\PaymentRepository;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
-use Symfony\Bridge\Twig\Mime\TemplatedEmail;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
-use Symfony\Component\Mailer\MailerInterface;
-use Symfony\Component\Mime\Address;
 use Symfony\Component\Validator\Exception\ValidationFailedException;
 use Symfony\Component\Validator\Validator\ValidatorInterface;
 
 final class GiftCardService
 {
-    private readonly \DateInterval $validity;
-
     public function __construct(
         private readonly EntityManagerInterface $entityManager,
         private readonly ValidatorInterface $validator,
-        private readonly GiftCardPdf $pdf,
-        private readonly MailerInterface $mailer,
-        #[Autowire('%env(int:GIFT_CARD_VALIDITY_DAYS)%')]
-        int $validityDays,
+        private readonly PaymentRepository $payments,
+        #[Autowire('%env(int:GIFT_CARD_MIN_AMOUNT_CENTS)%')]
+        private readonly int $minimumCents,
+        #[Autowire('%env(int:GIFT_CARD_MAX_AMOUNT_CENTS)%')]
+        private readonly int $maximumCents,
     ) {
-        if ($validityDays < 1) {
-            throw new \InvalidArgumentException('GIFT_CARD_VALIDITY_DAYS doit être strictement positif.');
+        if ($minimumCents < 1 || $maximumCents < $minimumCents || $maximumCents > 9_999_999_999) {
+            throw new \InvalidArgumentException('Les bornes des cartes cadeaux sont invalides.');
         }
-
-        $this->validity = new \DateInterval("P{$validityDays}D");
     }
 
-    public function issue(GiftCard $card): void
+    public function registerPendingPurchase(GiftCard $draft, string $requestKey): void
     {
-        if ($card->getId() !== null) {
-            throw new \LogicException('Cette carte cadeau a déjà été émise.');
+        if (!preg_match('/\A[0-9a-f]{32}\z/', $requestKey)) {
+            throw new \DomainException('La référence du formulaire est invalide. Rechargez la page.');
         }
 
-        $violations = $this->validator->validate($card);
+        $violations = $this->validator->validate($draft);
         if (count($violations) > 0) {
-            throw new ValidationFailedException($card, $violations);
+            throw new ValidationFailedException($draft, $violations);
         }
 
-        $now = new \DateTimeImmutable();
-        [$euros, $cents] = array_pad(explode('.', str_replace(',', '.', $card->getAmount())), 2, '');
+        [$euros, $fraction] = array_pad(explode('.', str_replace(',', '.', $draft->getAmount())), 2, '');
+        $cents = (int) $euros * 100 + (int) str_pad($fraction, 2, '0');
 
-        $card
-            ->setAmount((string) (int) $euros.'.'.str_pad($cents, 2, '0'))
-            ->setCode(strtoupper(bin2hex(random_bytes(16))))
-            ->setCreatedAt($now)
-            ->setExpiresAt($now->add($this->validity));
-        $card->setStatus(GiftCardStatus::AVAILABLE);
+        if ($cents < $this->minimumCents || $cents > $this->maximumCents) {
+            throw new \DomainException(sprintf(
+                'Saisissez un montant entre %s € et %s €.',
+                self::formatEuros($this->minimumCents, ','),
+                self::formatEuros($this->maximumCents, ','),
+            ));
+        }
 
-        $email = (new TemplatedEmail())
-            ->from(new Address('contact@l-empreinte.fr', 'L’Empreinte – Sandrine Tribhou'))
-            ->to($card->getPurchaserEmail())
-            ->subject('Votre carte cadeau L’Empreinte')
-            ->htmlTemplate('emails/gift_card.html.twig')
-            ->context([
-                'purchaserName' => $card->getPurchaserName(),
-                'recipientName' => $card->getRecipientName(),
-            ])
-            ->attach($this->pdf->render($card), 'carte-cadeau-l-empreinte.pdf', 'application/pdf');
+        if (!$this->payments->reserveGiftCardPurchase(
+            $requestKey,
+            $cents,
+            self::formatEuros($cents),
+            $draft->getPurchaser()?->getId(),
+            [
+                'purchaserName' => $draft->getPurchaserName(),
+                'purchaserEmail' => $draft->getPurchaserEmail(),
+                'recipientName' => $draft->getRecipientName(),
+                'message' => $draft->getMessage(),
+            ],
+        )) {
+            throw new \DomainException('Ce formulaire a déjà servi pour un autre achat. Rechargez la page.');
+        }
+    }
 
-        $this->entityManager->wrapInTransaction(function () use ($card, $email): void {
-            $this->entityManager->persist($card);
-            $this->entityManager->flush();
-
-            // The existing Doctrine Messenger transport enqueues on the same database connection.
-            $this->mailer->send($email);
-        });
+    private static function formatEuros(int $cents, string $separator = '.'): string
+    {
+        return sprintf('%d%s%02d', intdiv($cents, 100), $separator, $cents % 100);
     }
 
     /** Returns the status observed under lock before any transition. */

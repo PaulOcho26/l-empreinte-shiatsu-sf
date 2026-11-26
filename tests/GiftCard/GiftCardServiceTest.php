@@ -4,58 +4,80 @@ namespace App\Tests\GiftCard;
 
 use App\Entity\GiftCard;
 use App\Enum\GiftCardStatus;
-use App\Service\GiftCard\GiftCardPdf;
+use App\Repository\PaymentRepository;
 use App\Service\GiftCard\GiftCardService;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Symfony\Bridge\Twig\Mime\TemplatedEmail;
-use Symfony\Component\Mailer\MailerInterface;
 use Symfony\Component\Validator\Exception\ValidationFailedException;
 use Symfony\Component\Validator\Validation;
 
 final class GiftCardServiceTest extends TestCase
 {
-    public function testIssueCreatesGuestCardAndQueuesPrintablePdf(): void
+    private const REQUEST_KEY = '0123456789abcdef0123456789abcdef';
+
+    #[DataProvider('validAmounts')]
+    public function testRegistersGuestPurchaseWithoutIssuingCard(string $amount, int $cents, string $decimal): void
     {
-        $card = $this->newCard('85,5');
+        $draft = $this->newCard($amount);
         $entityManager = $this->createMock(EntityManagerInterface::class);
-        $entityManager->expects(self::once())->method('persist')->with($card);
-        $entityManager->expects(self::once())->method('flush');
-        $entityManager->expects(self::once())->method('wrapInTransaction')
-            ->willReturnCallback(static fn (callable $transaction) => $transaction());
+        $entityManager->expects(self::never())->method('persist');
+        $payments = $this->createMock(PaymentRepository::class);
+        $payments->expects(self::once())->method('reserveGiftCardPurchase')->with(
+            self::REQUEST_KEY,
+            $cents,
+            $decimal,
+            null,
+            [
+                'purchaserName' => 'Sandrine',
+                'purchaserEmail' => 'acheteur@example.com',
+                'recipientName' => 'Éléonore & Louis',
+                'message' => 'Un moment pour vous deux.',
+            ],
+        )->willReturn(true);
 
-        $mailer = $this->createMock(MailerInterface::class);
-        $mailer->expects(self::once())->method('send')->willReturnCallback(static function (TemplatedEmail $email): void {
-            self::assertSame('acheteur@example.com', $email->getTo()[0]->getAddress());
-            self::assertSame('emails/gift_card.html.twig', $email->getHtmlTemplate());
-            self::assertCount(1, $email->getAttachments());
-            $attachment = $email->getAttachments()[0];
-            self::assertSame('application', $attachment->getMediaType());
-            self::assertSame('pdf', $attachment->getMediaSubtype());
-            self::assertStringStartsWith('%PDF-', $attachment->getBody());
-        });
+        $this->service($entityManager, $payments)->registerPendingPurchase($draft, self::REQUEST_KEY);
 
-        $this->service($entityManager, $mailer)->issue($card);
+        self::assertNull($draft->getId());
+        self::assertNull($draft->getCode());
+        self::assertNull($draft->getExpiresAt());
+    }
 
-        self::assertNull($card->getPurchaser());
-        self::assertSame('85.50', $card->getAmount());
-        self::assertMatchesRegularExpression('/\A[0-9A-F]{32}\z/', $card->getCode());
-        self::assertSame(GiftCardStatus::AVAILABLE, $card->getStatus());
-        self::assertSame($card->getCreatedAt()->modify('+41 days')->format('c'), $card->getExpiresAt()->format('c'));
+    public static function validAmounts(): iterable
+    {
+        yield ['0,50', 50, '0.50'];
+        yield ['85,5', 8550, '85.50'];
+        yield ['1000', 100000, '1000.00'];
     }
 
     #[DataProvider('invalidAmounts')]
     public function testRejectsInvalidAmountBeforePersistence(string $amount): void
     {
-        $entityManager = $this->createMock(EntityManagerInterface::class);
-        $entityManager->expects(self::never())->method('wrapInTransaction');
-        $mailer = $this->createMock(MailerInterface::class);
-        $mailer->expects(self::never())->method('send');
+        $payments = $this->createMock(PaymentRepository::class);
+        $payments->expects(self::never())->method('reserveGiftCardPurchase');
         $this->expectException(ValidationFailedException::class);
 
-        $this->service($entityManager, $mailer)->issue($this->newCard($amount));
+        $this->service($this->createStub(EntityManagerInterface::class), $payments)
+            ->registerPendingPurchase($this->newCard($amount), self::REQUEST_KEY);
+    }
+
+    #[DataProvider('outOfBoundsAmounts')]
+    public function testRejectsAmountsOutsideConfiguredBounds(string $amount): void
+    {
+        $payments = $this->createMock(PaymentRepository::class);
+        $payments->expects(self::never())->method('reserveGiftCardPurchase');
+        $this->expectException(\DomainException::class);
+        $this->expectExceptionMessage('entre 0,50 € et 1000,00 €');
+
+        $this->service($this->createStub(EntityManagerInterface::class), $payments)
+            ->registerPendingPurchase($this->newCard($amount), self::REQUEST_KEY);
+    }
+
+    public static function outOfBoundsAmounts(): iterable
+    {
+        yield ['0.49'];
+        yield ['1000.01'];
     }
 
     public static function invalidAmounts(): iterable
@@ -83,7 +105,7 @@ final class GiftCardServiceTest extends TestCase
         $entityManager->expects(self::once())->method('wrapInTransaction')
             ->willReturnCallback(static fn (callable $transaction) => $transaction());
 
-        $service = $this->service($entityManager, $this->createStub(MailerInterface::class));
+        $service = $this->service($entityManager, $this->createStub(PaymentRepository::class));
 
         self::assertSame($result, $service->consume($card));
         self::assertSame($final, $card->getStatus());
@@ -108,14 +130,14 @@ final class GiftCardServiceTest extends TestCase
         return $card;
     }
 
-    private function service(EntityManagerInterface $entityManager, MailerInterface $mailer): GiftCardService
+    private function service(EntityManagerInterface $entityManager, PaymentRepository $payments): GiftCardService
     {
         return new GiftCardService(
             $entityManager,
             Validation::createValidatorBuilder()->enableAttributeMapping()->getValidator(),
-            new GiftCardPdf(dirname(__DIR__, 2)),
-            $mailer,
-            41,
+            $payments,
+            50,
+            100_000,
         );
     }
 }

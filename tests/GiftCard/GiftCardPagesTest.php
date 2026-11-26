@@ -2,16 +2,9 @@
 
 namespace App\Tests\GiftCard;
 
-use App\Entity\GiftCard;
-use App\Service\GiftCard\GiftCardPdf;
-use App\Service\GiftCard\GiftCardService;
-use Doctrine\ORM\EntityManagerInterface;
-use Symfony\Bridge\Twig\Mime\BodyRenderer;
+use App\Repository\PaymentRepository;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
-use Symfony\Component\Mailer\MailerInterface;
 use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
-use Symfony\Component\Validator\Validator\ValidatorInterface;
-use Twig\Environment;
 
 final class GiftCardPagesTest extends WebTestCase
 {
@@ -24,7 +17,7 @@ final class GiftCardPagesTest extends WebTestCase
         self::assertSelectorTextContains('h1', 'Offrir une carte cadeau');
         self::assertSelectorExists('input[name="gift_card[_token]"]');
 
-        $form = $crawler->selectButton('Recevoir ma carte cadeau')->form([
+        $form = $crawler->selectButton('Enregistrer ma demande')->form([
             'gift_card[amount]' => '0,00',
             'gift_card[purchaserName]' => 'Camille',
             'gift_card[purchaserEmail]' => 'camille@example.com',
@@ -37,7 +30,7 @@ final class GiftCardPagesTest extends WebTestCase
         self::assertSelectorTextNotContains('main', 'jeton CSRF');
     }
 
-    public function testGuestSubmissionQueuesEmailThroughMessenger(): void
+    public function testGuestSubmissionAndReplayRegisterPendingPurchaseWithoutQueuingEmail(): void
     {
         $client = self::createClient();
         $client->disableReboot();
@@ -45,42 +38,43 @@ final class GiftCardPagesTest extends WebTestCase
         $transport = new InMemoryTransport();
         $container->set('messenger.transport.async', $transport);
 
-        $entityManager = $this->createMock(EntityManagerInterface::class);
-        $entityManager->expects(self::once())->method('persist')->with(self::callback(static function (GiftCard $card): bool {
-            return $card->getPurchaser() === null
-                && $card->getAmount() === '0.01'
-                && $card->getMessage() === null;
-        }));
-        $entityManager->expects(self::once())->method('wrapInTransaction')
-            ->willReturnCallback(static fn (callable $transaction) => $transaction());
-
-        $container->set(GiftCardService::class, new GiftCardService(
-            $entityManager,
-            $container->get(ValidatorInterface::class),
-            $container->get(GiftCardPdf::class),
-            $container->get(MailerInterface::class),
-            365,
-        ));
+        $payments = $this->createMock(PaymentRepository::class);
+        $container->set(PaymentRepository::class, $payments);
 
         $crawler = $client->request('GET', '/cartes-cadeaux');
-        $form = $crawler->selectButton('Recevoir ma carte cadeau')->form([
-            'gift_card[amount]' => '0,01',
+        $form = $crawler->selectButton('Enregistrer ma demande')->form([
+            'gift_card[amount]' => '85,50',
             'gift_card[purchaserName]' => 'Camille',
             'gift_card[purchaserEmail]' => 'camille@example.com',
             'gift_card[recipientName]' => 'Éléonore',
         ]);
+
+        $key = $form->getValues()['gift_card[requestKey]'];
+        self::assertMatchesRegularExpression('/^[0-9a-f]{32}$/', $key);
+        $payments->expects(self::exactly(3))->method('reserveGiftCardPurchase')
+            ->willReturnCallback(static function (string $requestKey, int $cents, string $amount, $payer, array $details) use ($key): bool {
+                self::assertSame($key, $requestKey);
+                self::assertSame(8550, $cents);
+                self::assertSame('85.50', $amount);
+                self::assertNull($payer);
+                self::assertSame('camille@example.com', $details['purchaserEmail']);
+                self::assertNull($details['message']);
+
+                return $details['recipientName'] === 'Éléonore';
+            });
+
         $client->submit($form, serverParameters: ['HTTP_ORIGIN' => 'http://localhost']);
-
         self::assertResponseRedirects('/cartes-cadeaux', 303);
-        self::assertCount(1, $transport->getSent());
-        $email = $transport->getSent()[0]->getMessage()->getMessage();
-        (new BodyRenderer($container->get(Environment::class)))->render($email);
-        self::assertSame('camille@example.com', $email->getTo()[0]->getAddress());
-        self::assertStringContainsString('Éléonore', $email->getHtmlBody());
-        self::assertStringStartsWith('%PDF-', $email->getAttachments()[0]->getBody());
-
         $client->followRedirect();
-        self::assertSelectorTextContains('.flash-message', 'Votre carte cadeau a été créée.');
+        self::assertSelectorTextContains('.flash-message', 'Votre demande est enregistrée.');
+
+        $client->submit($form, serverParameters: ['HTTP_ORIGIN' => 'http://localhost']);
+        self::assertResponseRedirects('/cartes-cadeaux', 303);
+
+        $client->submit($form, ['gift_card[recipientName]' => 'Maëlys'], ['HTTP_ORIGIN' => 'http://localhost']);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorTextContains('main', 'Ce formulaire a déjà servi');
+        self::assertCount(0, $transport->getSent());
     }
 
     public function testAdminListRequiresAuthentication(): void
