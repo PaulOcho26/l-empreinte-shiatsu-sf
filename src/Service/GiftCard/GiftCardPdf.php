@@ -14,7 +14,7 @@ final class GiftCardPdf
     ) {
     }
 
-    public function render(GiftCard $card, bool $withWatermark = false): string
+    public function render(GiftCard $card, bool $withWatermark = true): string
     {
         $data = json_encode([
             'recipient' => preg_replace_callback(
