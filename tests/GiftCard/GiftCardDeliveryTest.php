@@ -4,9 +4,11 @@ namespace App\Tests\GiftCard;
 
 use App\Entity\GiftCard;
 use App\Entity\GiftCardDelivery;
+use App\Entity\GiftCardOperation;
 use App\Entity\Payment;
 use App\Enum\GiftCardDeliveryStatus as Status;
 use App\Enum\GiftCardPaymentStatus;
+use App\Enum\GiftCardStatus;
 use App\Message\DeliverGiftCard;
 use App\Repository\PaymentRepository;
 use App\Service\GiftCard\GiftCardDeliveryService;
@@ -18,6 +20,7 @@ use Symfony\Component\Mailer\Envelope;
 use Symfony\Component\Mailer\Exception\TransportException;
 use Symfony\Component\Mailer\SentMessage;
 use Symfony\Component\Mailer\Transport\TransportInterface;
+use Symfony\Component\Messenger\Envelope as MessengerEnvelope;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Process\Exception\ProcessFailedException;
 
@@ -128,6 +131,56 @@ final class GiftCardDeliveryTest extends TestCase
             self::assertSame('Le transport e-mail des cartes cadeaux est désactivé.', $exception->getMessage());
             self::assertSame(Status::FAILED, $delivery->getSendStatus());
             self::assertSame('%PDF-fixture', $delivery->getPdf());
+        }
+    }
+
+    public function testAdminRetryQueuesOnlyOneJobAndPreservesTheExistingPdf(): void
+    {
+        [$payment, $card, $delivery] = $this->confirmedPurchase();
+        $delivery->recordPdf('%PDF-existing');
+        $delivery->recordSendFailure();
+        $em = $this->createMock(EntityManagerInterface::class);
+        $em->method('find')->willReturn($delivery);
+        $em->expects(self::once())->method('persist')->willReturnCallback(static function (GiftCardOperation $entry): void {
+            self::assertSame('Reprise de la livraison mise en file', $entry->getAction());
+            self::assertSame('admin@example.test', $entry->getActor());
+        });
+        $repository = $this->createStub(PaymentRepository::class);
+        $repository->method('findOneBy')->willReturn($payment);
+        $repository->method('withLockedGiftCardPurchase')->willReturnCallback(static fn (string $key, callable $fn) => $fn($payment));
+        $bus = $this->createMock(MessageBusInterface::class);
+        $bus->expects(self::once())->method('dispatch')->willReturnCallback(static function (DeliverGiftCard $message): MessengerEnvelope {
+            self::assertSame(GiftCardCheckoutTest::KEY, $message->purchaseKey);
+
+            return new MessengerEnvelope($message);
+        });
+        $transport = $this->createMock(TransportInterface::class);
+        $transport->expects(self::never())->method('send');
+        $service = new GiftCardDeliveryService($em, $repository, $bus, new GiftCardPdf(__DIR__.'/missing-project'), $transport, 'smtp://localhost');
+
+        self::assertTrue($service->retryFailed($card, 'admin@example.test'));
+        self::assertFalse($service->retryFailed($card, 'admin@example.test'));
+        self::assertNotNull($delivery->getRetryQueuedAt());
+        self::assertSame('%PDF-existing', $delivery->getPdf());
+        self::assertSame('EXISTING-CODE', $card->getCode());
+    }
+
+    public function testWorkerDoesNotSendDuringARefund(): void
+    {
+        [$payment, $card, $delivery] = $this->confirmedPurchase();
+        $card->setStatus(GiftCardStatus::REFUNDING);
+        $delivery->recordPdf('%PDF-existing');
+        $transport = $this->createMock(TransportInterface::class);
+        $transport->expects(self::never())->method('send');
+        $service = $this->service($payment, $delivery, $transport, __DIR__.'/missing-project');
+
+        try {
+            $service(new DeliverGiftCard($payment->getGiftCardRequestKey()));
+            self::fail('Le worker doit suspendre la livraison.');
+        } catch (\RuntimeException $exception) {
+            self::assertSame('Livraison suspendue pendant le remboursement.', $exception->getMessage());
+            self::assertSame(Status::FAILED, $delivery->getSendStatus());
+            self::assertSame('%PDF-existing', $delivery->getPdf());
         }
     }
 

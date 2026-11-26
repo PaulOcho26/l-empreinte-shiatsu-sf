@@ -3,6 +3,7 @@
 namespace App\Entity;
 
 use App\Enum\GiftCardPaymentStatus;
+use App\Enum\GiftCardStatus;
 use App\Repository\PaymentRepository;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
@@ -53,6 +54,43 @@ class Payment
 
     #[ORM\Column(nullable: true)]
     private ?\DateTimeImmutable $checkoutStartedAt = null;
+
+    #[ORM\Column(length: 32, nullable: true)]
+    private ?string $refundAttemptKey = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $refundStartedAt = null;
+
+    #[ORM\Column(length: 255, unique: true, nullable: true)]
+    private ?string $stripeRefundId = null;
+
+    #[ORM\Column(length: 10, nullable: true, enumType: GiftCardStatus::class)]
+    private ?GiftCardStatus $previousCardStatus = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $partialRefundObservedAt = null;
+
+    public function getPartialRefundObservedAt(): ?\DateTimeImmutable { return $this->partialRefundObservedAt; }
+
+    public function recordPartialRefund(): void
+    {
+        $this->partialRefundObservedAt ??= new \DateTimeImmutable();
+    }
+
+    public function getRefundAttemptKey(): ?string { return $this->refundAttemptKey; }
+    public function getRefundStartedAt(): ?\DateTimeImmutable { return $this->refundStartedAt; }
+    public function getStripeRefundId(): ?string { return $this->stripeRefundId; }
+    public function getPreviousCardStatus(): ?GiftCardStatus { return $this->previousCardStatus; }
+
+    public function startRefund(GiftCardStatus $previousStatus): void
+    {
+        $this->refundAttemptKey = bin2hex(random_bytes(16));
+        $this->refundStartedAt = new \DateTimeImmutable();
+        $this->stripeRefundId = null;
+        $this->previousCardStatus = $previousStatus;
+    }
+
+    public function setStripeRefundId(string $id): void { $this->stripeRefundId = $id; }
 
     public function getStripeCheckoutSessionId(): ?string { return $this->stripeCheckoutSessionId; }
     public function setStripeCheckoutSessionId(string $id): void { $this->stripeCheckoutSessionId = $id; }

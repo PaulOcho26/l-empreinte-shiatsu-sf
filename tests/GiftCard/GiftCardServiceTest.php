@@ -115,6 +115,7 @@ final class GiftCardServiceTest extends TestCase
     {
         yield 'available' => [GiftCardStatus::AVAILABLE, false, GiftCardStatus::AVAILABLE, GiftCardStatus::USED];
         yield 'used' => [GiftCardStatus::USED, false, GiftCardStatus::USED, GiftCardStatus::USED];
+        yield 'refunding' => [GiftCardStatus::REFUNDING, false, GiftCardStatus::REFUNDING, GiftCardStatus::REFUNDING];
         yield 'refunded' => [GiftCardStatus::REFUNDED, false, GiftCardStatus::REFUNDED, GiftCardStatus::REFUNDED];
         yield 'expired by date' => [GiftCardStatus::AVAILABLE, true, GiftCardStatus::EXPIRED, GiftCardStatus::EXPIRED];
         yield 'already expired' => [GiftCardStatus::EXPIRED, true, GiftCardStatus::EXPIRED, GiftCardStatus::EXPIRED];

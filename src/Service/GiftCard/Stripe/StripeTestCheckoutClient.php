@@ -7,7 +7,7 @@ use Stripe\StripeClient;
 use Stripe\Webhook;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
-final class StripeTestCheckoutClient implements CheckoutClient
+final class StripeTestCheckoutClient implements CheckoutClient, RefundClient
 {
     public function __construct(
         #[\SensitiveParameter]
@@ -53,6 +53,31 @@ final class StripeTestCheckoutClient implements CheckoutClient
         } catch (SignatureVerificationException|\UnexpectedValueException $exception) {
             throw new \InvalidArgumentException('Webhook Stripe invalide.', previous: $exception);
         }
+    }
+
+    public function createRefund(string $paymentIntent, int $amountCents, string $attempt): array
+    {
+        return $this->client()->refunds->create([
+            'payment_intent' => $paymentIntent,
+            'amount' => $amountCents,
+            'metadata' => ['gift_card_refund' => $attempt],
+        ], ['idempotency_key' => 'gift-card-refund-test-'.$attempt])->toArray();
+    }
+
+    public function retrieveRefund(string $id): array
+    {
+        return $this->client()->refunds->retrieve($id)->toArray();
+    }
+
+    public function findRefund(string $paymentIntent, string $attempt): ?array
+    {
+        foreach ($this->client()->refunds->all(['payment_intent' => $paymentIntent])->autoPagingIterator() as $refund) {
+            if (($refund->metadata->gift_card_refund ?? null) === $attempt) {
+                return $refund->toArray();
+            }
+        }
+
+        return null;
     }
 
     private function client(): StripeClient

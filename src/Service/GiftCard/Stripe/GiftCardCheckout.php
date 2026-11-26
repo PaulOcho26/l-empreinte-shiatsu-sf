@@ -25,6 +25,7 @@ final class GiftCardCheckout
         private readonly GiftCardDeliveryService $delivery,
         #[Autowire('%env(STRIPE_TEST_RETURN_BASE_URL)%')]
         private readonly string $baseUrl,
+        private readonly ?GiftCardRefundService $refunds = null,
     ) {
     }
 
@@ -113,6 +114,11 @@ final class GiftCardCheckout
         }
 
         $type = $event['type'] ?? null;
+        if (in_array($type, ['refund.created', 'refund.updated', 'refund.failed'], true)) {
+            $this->refunds?->observe($event);
+
+            return;
+        }
         if (!in_array($type, self::EVENTS, true)) {
             return;
         }

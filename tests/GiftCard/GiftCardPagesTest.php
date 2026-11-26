@@ -5,6 +5,7 @@ namespace App\Tests\GiftCard;
 use App\Message\DeliverGiftCard;
 use App\Repository\PaymentRepository;
 use App\Service\GiftCard\Stripe\CheckoutClient;
+use App\Service\GiftCard\Stripe\RefundClient;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
@@ -47,7 +48,7 @@ final class GiftCardPagesTest extends WebTestCase
         $payment = GiftCardCheckoutTest::purchase();
         $payments->method('withLockedGiftCardPurchase')->willReturnCallback(static fn (string $key, callable $fn) => $fn($payment));
         $payments->method('findOneBy')->willReturn($payment);
-        $stripe = $this->createMock(CheckoutClient::class);
+        $stripe = $this->createMockForIntersectionOfInterfaces([CheckoutClient::class, RefundClient::class]);
         $container->set(CheckoutClient::class, $stripe);
 
         $crawler = $client->request('GET', '/cartes-cadeaux');
@@ -97,7 +98,7 @@ final class GiftCardPagesTest extends WebTestCase
     public function testWebhookRejectsAnUnauthenticatedPayload(): void
     {
         $client = self::createClient();
-        $stripe = $this->createMock(CheckoutClient::class);
+        $stripe = $this->createMockForIntersectionOfInterfaces([CheckoutClient::class, RefundClient::class]);
         $stripe->expects(self::once())->method('verifyEvent')->with('{"event":1}', 'invalid')
             ->willThrowException(new \InvalidArgumentException());
         $stripe->expects(self::never())->method('retrieve');
@@ -128,5 +129,19 @@ final class GiftCardPagesTest extends WebTestCase
         $client->request('GET', '/admin/cartes-cadeaux');
 
         self::assertResponseRedirects('/');
+    }
+
+    public function testAdministrativePurchaseAndMutationRoutesRequireAuthentication(): void
+    {
+        $client = self::createClient();
+        foreach ([
+            ['GET', '/admin/cartes-cadeaux/achats'],
+            ['POST', '/admin/cartes-cadeaux/123/relancer-envoi'],
+            ['POST', '/admin/cartes-cadeaux/123/rembourser'],
+            ['POST', '/admin/cartes-cadeaux/123/utiliser'],
+        ] as [$method, $path]) {
+            $client->request($method, $path);
+            self::assertResponseRedirects('/');
+        }
     }
 }

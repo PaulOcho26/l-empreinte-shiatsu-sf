@@ -3,6 +3,7 @@
 namespace App\Service\GiftCard;
 
 use App\Entity\GiftCard;
+use App\Entity\GiftCardOperation;
 use App\Entity\Payment;
 use App\Enum\GiftCardPaymentStatus;
 use App\Enum\GiftCardStatus;
@@ -107,14 +108,17 @@ final class GiftCardService
     }
 
     /** Returns the status observed under lock before any transition. */
-    public function consume(GiftCard $card): GiftCardStatus
+    public function consume(GiftCard $card, ?string $actor = null): GiftCardStatus
     {
-        return $this->entityManager->wrapInTransaction(function () use ($card): GiftCardStatus {
+        return $this->entityManager->wrapInTransaction(function () use ($card, $actor): GiftCardStatus {
             $this->entityManager->refresh($card, LockMode::PESSIMISTIC_WRITE);
             $status = $card->getEffectiveStatus();
 
             if ($status === GiftCardStatus::AVAILABLE) {
                 $card->setStatus(GiftCardStatus::USED);
+                $this->entityManager->persist(new GiftCardOperation($card, 'Carte utilisée', $actor));
+            } elseif (in_array($status, [GiftCardStatus::REFUNDING, GiftCardStatus::REFUNDED], true)) {
+                $this->entityManager->persist(new GiftCardOperation($card, 'Utilisation refusée : remboursement', $actor));
             } elseif ($status === GiftCardStatus::EXPIRED) {
                 $card->setStatus(GiftCardStatus::EXPIRED);
             }

@@ -18,6 +18,20 @@ class PaymentRepository extends ServiceEntityRepository
         parent::__construct($registry, Payment::class);
     }
 
+    public function countGiftCardPurchases(): int
+    {
+        return (int) $this->createQueryBuilder('p')->select('COUNT(p.id)')
+            ->where('p.giftCardRequestKey IS NOT NULL')->getQuery()->getSingleScalarResult();
+    }
+
+    /** @return list<Payment> */
+    public function listGiftCardPurchases(int $limit, int $offset): array
+    {
+        return $this->createQueryBuilder('p')->where('p.giftCardRequestKey IS NOT NULL')
+            ->orderBy('p.createdAt', 'DESC')->addOrderBy('p.id', 'DESC')
+            ->setMaxResults($limit)->setFirstResult($offset)->getQuery()->getResult();
+    }
+
     /** @template T
      * @param callable(Payment): T $operation
      * @return T|null

@@ -30,6 +30,17 @@ class GiftCardDelivery
     #[ORM\Column(nullable: true)]
     private ?\DateTimeImmutable $sendFailedAt = null;
 
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $retryQueuedAt = null;
+
+    public function getRetryQueuedAt(): ?\DateTimeImmutable { return $this->retryQueuedAt; }
+    public function getGeneratedAt(): ?\DateTimeImmutable { return $this->generatedAt; }
+    public function getGenerationFailedAt(): ?\DateTimeImmutable { return $this->generationFailedAt; }
+    public function getSentAt(): ?\DateTimeImmutable { return $this->sentAt; }
+    public function getSendFailedAt(): ?\DateTimeImmutable { return $this->sendFailedAt; }
+    public function markRetryQueued(): void { $this->retryQueuedAt = new \DateTimeImmutable(); }
+    public function clearRetryQueued(): void { $this->retryQueuedAt = null; }
+
     public function __construct(GiftCard $card)
     {
         $this->card = $card;

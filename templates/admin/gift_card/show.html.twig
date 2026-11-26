@@ -21,11 +21,62 @@
             {% endif %}
         </dl>
 
+        {% set paymentStatus = payment ? payment.giftCardPaymentStatus.value : null %}
+        {% set deliveryLabels = {PENDING: 'En attente', FAILED: 'En échec', COMPLETED: 'Terminé'} %}
+        <h2 class="mb-3 mt-8 text-2xl font-semibold">Paiement et livraison</h2>
+        <dl class="grid gap-4 rounded-lg border border-zen-ink/20 bg-white/70 p-6 sm:grid-cols-2">
+            <div><dt class="font-semibold">Paiement</dt><dd>{{ payment ? payment.giftCardPaymentStatus.label : 'Carte historique sans paiement associé' }}</dd></div>
+            <div><dt class="font-semibold">Session Checkout</dt><dd class="break-all">{{ payment.stripeCheckoutSessionId ?? '—' }}</dd></div>
+            <div><dt class="font-semibold">PaymentIntent</dt><dd class="break-all">{{ payment.stripePaymentIntentId ?? '—' }}</dd></div>
+            <div><dt class="font-semibold">Remboursement Stripe</dt><dd class="break-all">{{ payment.stripeRefundId ?? '—' }}</dd>{% if payment.partialRefundObservedAt ?? false %}<dd>Remboursement partiel externe à vérifier</dd>{% endif %}</div>
+            <div>
+                <dt class="font-semibold">Génération du PDF</dt>
+                <dd>{{ delivery ? deliveryLabels[delivery.generationStatus.value] : 'Aucun suivi enregistré' }}</dd>
+                {% if delivery and delivery.generatedAt %}<dd>{{ delivery.generatedAt|date('d/m/Y à H:i') }}</dd>{% endif %}
+                {% if delivery and delivery.generationFailedAt %}<dd>Dernier échec le {{ delivery.generationFailedAt|date('d/m/Y à H:i') }}</dd>{% endif %}
+            </div>
+            <div>
+                <dt class="font-semibold">Envoi de l’e-mail</dt>
+                <dd>
+                    {% if delivery and delivery.sendStatus.value != 'COMPLETED' and paymentStatus == 'REFUNDED' %}
+                        Arrêté après remboursement
+                    {% else %}
+                        {{ delivery ? deliveryLabels[delivery.sendStatus.value] : 'Aucun suivi enregistré' }}
+                    {% endif %}
+                </dd>
+                {% if delivery and delivery.sentAt %}<dd>Accepté par le transport le {{ delivery.sentAt|date('d/m/Y à H:i') }}</dd>{% endif %}
+                {% if delivery and delivery.sendFailedAt %}<dd>Dernier échec le {{ delivery.sendFailedAt|date('d/m/Y à H:i') }}</dd>{% endif %}
+                {% if delivery and delivery.retryQueuedAt and paymentStatus == 'CONFIRMED' %}<dd>Reprise en file</dd>{% endif %}
+            </div>
+        </dl>
+        {% if paymentStatus == 'CONFIRMED' and status.value != 'REFUNDING' and delivery and not delivery.retryQueuedAt and (delivery.generationStatus.value == 'FAILED' or delivery.sendStatus.value == 'FAILED') %}
+            <form method="post" action="{{ path('app_admin_gift_card_retry_delivery', {id: card.id}) }}" class="mt-4">
+                <input type="hidden" name="_token" value="{{ csrf_token('retry_gift_card_' ~ card.id) }}">
+                <button type="submit" class="rounded border px-4 py-2">Relancer la livraison</button>
+            </form>
+        {% endif %}
+        {% if paymentStatus == 'CONFIRMED' and payment.stripePaymentIntentId and not payment.partialRefundObservedAt and status.value in ['AVAILABLE', 'EXPIRED', 'REFUNDING'] %}
+            <form method="post" action="{{ path('app_admin_gift_card_refund', {id: card.id}) }}" class="mt-4">
+                <input type="hidden" name="_token" value="{{ csrf_token('refund_gift_card_' ~ card.id) }}">
+                <button type="submit" class="rounded border px-4 py-2">{{ status.value == 'REFUNDING' ? 'Vérifier ou reprendre le remboursement de test' : 'Rembourser intégralement via Stripe (test)' }}</button>
+            </form>
+        {% endif %}
+
         {% if status.value == 'AVAILABLE' %}
             <form method="post" action="{{ path('app_admin_gift_card_consume', {id: card.id}) }}" class="mt-6">
                 <input type="hidden" name="_token" value="{{ csrf_token('consume_gift_card_' ~ card.id) }}">
                 <button type="submit" class="rounded bg-zen-forest px-5 py-3 font-semibold text-white">Marquer comme utilisée</button>
             </form>
+        {% endif %}
+        <h2 class="mb-3 mt-8 text-2xl font-semibold">Journal des opérations</h2>
+        {% if history %}
+            <ul class="space-y-2">
+                {% for operation in history %}
+                    <li>{{ operation.createdAt|date('d/m/Y à H:i:s') }} · {{ operation.action }} · {{ operation.actor ?? 'Système' }}{% if operation.reference %} · <span class="break-all font-mono">{{ operation.reference }}</span>{% endif %}</li>
+                {% endfor %}
+            </ul>
+        {% else %}
+            <p>Aucune opération enregistrée.</p>
         {% endif %}
     </main>
 {% endblock %}

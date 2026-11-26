@@ -1,0 +1,39 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Achats de cartes cadeaux | Administration{% endblock %}
+
+{% block body %}
+    <main class="mx-auto max-w-5xl px-6 py-16 text-zen-ink">
+        <a class="underline" href="{{ path('app_admin_gift_card_index') }}">Retour aux cartes cadeaux</a>
+        <h1 class="my-6 font-cormorant text-5xl">Achats de cartes cadeaux</h1>
+        {% if payments %}
+            <div class="overflow-x-auto">
+                <table class="w-full bg-white/70 text-left">
+                    <thead>
+                        <tr><th scope="col" class="p-3">Achat</th><th scope="col" class="p-3">Date</th><th scope="col" class="p-3">Montant</th><th scope="col" class="p-3">Paiement</th><th scope="col" class="p-3">Carte</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for payment in payments %}
+                            <tr class="border-b border-zen-ink/10">
+                                <td class="p-3">{{ payment.id }}</td>
+                                <td class="p-3">{{ payment.createdAt|date('d/m/Y à H:i') }}</td>
+                                <td class="p-3">{{ payment.amount|number_format(2, ',', ' ') }} €</td>
+                                <td class="p-3">{{ payment.giftCardPaymentStatus.label }}</td>
+                                <td class="p-3">{% if payment.giftCard %}<a class="underline" href="{{ path('app_admin_gift_card_show', {id: payment.giftCard.id}) }}">Voir la carte</a>{% else %}—{% endif %}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% if lastPage > 1 %}
+                <nav aria-label="Pagination" class="mt-5 flex gap-4">
+                    {% if page > 1 %}<a class="underline" href="{{ path('app_admin_gift_card_purchases', {page: page - 1}) }}">Précédente</a>{% endif %}
+                    <span>Page {{ page }} sur {{ lastPage }}</span>
+                    {% if page < lastPage %}<a class="underline" href="{{ path('app_admin_gift_card_purchases', {page: page + 1}) }}">Suivante</a>{% endif %}
+                </nav>
+            {% endif %}
+        {% else %}
+            <p>Aucun achat enregistré.</p>
+        {% endif %}
+    </main>
+{% endblock %}
