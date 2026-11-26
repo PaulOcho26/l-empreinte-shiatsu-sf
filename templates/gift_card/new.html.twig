@@ -1,0 +1,22 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Carte cadeau | L’Empreinte{% endblock %}
+
+{% block body %}
+    <main class="mx-auto max-w-2xl px-6 py-16 text-zen-ink">
+        <h1 class="mb-3 font-cormorant text-5xl">Offrir une carte cadeau</h1>
+        <p class="mb-8">Choisissez le montant et personnalisez votre carte. Vous recevrez le PDF à imprimer par e-mail.</p>
+
+        {{ form_start(form, {attr: {class: 'space-y-5 rounded-lg border border-zen-ink/20 bg-white/70 p-6'}}) }}
+            {{ form_errors(form) }}
+            {% for field in [form.amount, form.purchaserName, form.purchaserEmail, form.recipientName, form.message] %}
+                <div>
+                    {{ form_label(field, null, {label_attr: {class: 'mb-1 block font-semibold'}}) }}
+                    {{ form_widget(field, {attr: {class: 'w-full rounded border border-zen-ink/30 bg-white px-3 py-2'}}) }}
+                    {{ form_errors(field) }}
+                </div>
+            {% endfor %}
+            <button type="submit" class="rounded bg-zen-forest px-5 py-3 font-semibold text-white">Recevoir ma carte cadeau</button>
+        {{ form_end(form) }}
+    </main>
+{% endblock %}

@@ -2,9 +2,11 @@
 
 namespace App\Entity;
 
+use App\Enum\GiftCardStatus;
 use App\Repository\GiftCardRepository;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
+use Symfony\Component\Validator\Constraints as Assert;
 
 #[ORM\Entity(repositoryClass: GiftCardRepository::class)]
 class GiftCard
@@ -14,22 +16,39 @@ class GiftCard
     #[ORM\Column]
     private ?int $id = null;
 
-    #[ORM\Column(length: 50)]
+    #[ORM\Column(length: 50, unique: true)]
     private ?string $code = null;
 
-    // CORRECTION : scale passé à 2 pour les centimes
     #[ORM\Column(type: Types::DECIMAL, precision: 10, scale: 2)]
+    #[Assert\NotBlank(message: 'Saisissez un montant.')]
+    #[Assert\Regex(
+        pattern: '/\A(?!0+(?:[.,]0{1,2})?\z)[0-9]{1,8}(?:[.,][0-9]{1,2})?\z/',
+        message: 'Saisissez un montant positif avec au maximum huit chiffres et deux décimales.',
+    )]
     private ?string $amount = null;
 
-    // CORRECTION : Ajout du 't' à recipientName
     #[ORM\Column(length: 255)]
+    #[Assert\NotBlank(message: 'Saisissez votre nom.')]
+    #[Assert\Length(max: 120)]
+    private ?string $purchaserName = null;
+
+    #[ORM\Column(length: 255)]
+    #[Assert\NotBlank(message: 'Saisissez votre adresse e-mail.')]
+    #[Assert\Email(message: 'Saisissez une adresse e-mail valide.')]
+    #[Assert\Length(max: 254)]
+    private ?string $purchaserEmail = null;
+
+    #[ORM\Column(length: 255)]
+    #[Assert\NotBlank(message: 'Saisissez le nom du bénéficiaire.')]
+    #[Assert\Length(max: 120)]
     private ?string $recipientName = null;
 
     #[ORM\Column(type: Types::TEXT, nullable: true)]
+    #[Assert\Length(max: 500)]
     private ?string $message = null;
 
-    #[ORM\Column]
-    private ?bool $isUsed = null;
+    #[ORM\Column(length: 10, enumType: GiftCardStatus::class)]
+    private GiftCardStatus $status = GiftCardStatus::AVAILABLE;
 
     #[ORM\Column]
     private ?\DateTimeImmutable $createdAt = null;
@@ -37,9 +56,8 @@ class GiftCard
     #[ORM\Column(nullable: true)]
     private ?\DateTimeImmutable $expiresAt = null;
 
-    // CORRECTION : inversedBy pointe maintenant vers 'giftCards' dans User
     #[ORM\ManyToOne(inversedBy: 'giftCards')]
-    #[ORM\JoinColumn(nullable: false)]
+    #[ORM\JoinColumn(onDelete: 'SET NULL')]
     private ?User $purchaser = null;
 
     // AJOUT : La relation vers le soin offert (nullable car montant libre possible)
@@ -47,7 +65,7 @@ class GiftCard
     private ?Treatment $treatment = null;
 
     #[ORM\Column]
-    private ?bool $siDigital = null;
+    private bool $siDigital = true;
 
     public function getId(): ?int
     {
@@ -70,7 +88,7 @@ class GiftCard
         return $this->amount;
     }
 
-    public function setAmount(string $amount): static
+    public function setAmount(?string $amount): static
     {
         $this->amount = $amount;
         return $this;
@@ -81,7 +99,7 @@ class GiftCard
         return $this->recipientName;
     }
 
-    public function setRecipientName(string $recipientName): static
+    public function setRecipientName(?string $recipientName): static
     {
         $this->recipientName = $recipientName;
         return $this;
@@ -98,15 +116,44 @@ class GiftCard
         return $this;
     }
 
-    public function isUsed(): ?bool
+    public function getStatus(): GiftCardStatus
     {
-        return $this->isUsed;
+        return $this->status;
     }
 
-    public function setIsUsed(bool $isUsed): static
+    public function setStatus(GiftCardStatus $status): void
     {
-        $this->isUsed = $isUsed;
-        return $this;
+        $this->status = $status;
+    }
+
+    public function getEffectiveStatus(?\DateTimeImmutable $now = null): GiftCardStatus
+    {
+        if ($this->status === GiftCardStatus::AVAILABLE && $this->expiresAt !== null
+            && $this->expiresAt <= ($now ?? new \DateTimeImmutable())) {
+            return GiftCardStatus::EXPIRED;
+        }
+
+        return $this->status;
+    }
+
+    public function getPurchaserName(): ?string
+    {
+        return $this->purchaserName;
+    }
+
+    public function setPurchaserName(?string $purchaserName): void
+    {
+        $this->purchaserName = $purchaserName;
+    }
+
+    public function getPurchaserEmail(): ?string
+    {
+        return $this->purchaserEmail;
+    }
+
+    public function setPurchaserEmail(?string $purchaserEmail): void
+    {
+        $this->purchaserEmail = $purchaserEmail;
     }
 
     public function getCreatedAt(): ?\DateTimeImmutable

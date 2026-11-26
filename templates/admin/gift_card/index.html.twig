@@ -1,0 +1,51 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Cartes cadeaux | Administration{% endblock %}
+
+{% block body %}
+    <main class="mx-auto max-w-6xl px-6 py-16 text-zen-ink">
+        <a class="underline" href="{{ path('app_admin_dashboard') }}">Retour au tableau de bord</a>
+        <h1 class="my-6 font-cormorant text-5xl">Cartes cadeaux</h1>
+        <form method="get" action="{{ path('app_admin_gift_card_index') }}" class="mb-8">
+            <label for="code" class="mb-1 block font-semibold">Code de la carte</label>
+            <input id="code" name="code" value="{{ code }}" maxlength="50" class="rounded border border-zen-ink/30 bg-white px-3 py-2">
+            <button class="rounded bg-zen-forest px-4 py-2 text-white">Rechercher</button>
+            {% if code %}<a class="ml-3 underline" href="{{ path('app_admin_gift_card_index') }}">Effacer la recherche</a>{% endif %}
+        </form>
+
+        {% if cards %}
+            <div class="overflow-x-auto">
+                <table class="w-full border-collapse bg-white/70 text-left">
+                    <thead><tr class="border-b border-zen-ink/20">
+                        <th scope="col" class="p-3">Code</th>
+                        <th scope="col" class="p-3">Bénéficiaire</th>
+                        <th scope="col" class="p-3">Montant</th>
+                        <th scope="col" class="p-3">Achat</th>
+                        <th scope="col" class="p-3">Statut</th>
+                    </tr></thead>
+                    <tbody>
+                        {% for card in cards %}
+                            <tr class="border-b border-zen-ink/10">
+                                <td class="p-3"><a class="font-mono text-sm underline" href="{{ path('app_admin_gift_card_show', {id: card.id}) }}">{{ card.code }}</a></td>
+                                <td class="p-3">{{ card.recipientName }}</td>
+                                <td class="whitespace-nowrap p-3">{{ card.amount|number_format(2, ',', ' ') }} €</td>
+                                <td class="p-3">{{ card.createdAt|date('d/m/Y') }}</td>
+                                <td class="whitespace-nowrap p-3">{{ card.effectiveStatus.label() }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            {% if lastPage > 1 %}
+                <nav aria-label="Pagination" class="mt-5 flex gap-4">
+                    {% if page > 1 %}<a class="underline" href="{{ path('app_admin_gift_card_index', {page: page - 1, code: code}) }}">Précédente</a>{% endif %}
+                    <span>Page {{ page }} sur {{ lastPage }}</span>
+                    {% if page < lastPage %}<a class="underline" href="{{ path('app_admin_gift_card_index', {page: page + 1, code: code}) }}">Suivante</a>{% endif %}
+                </nav>
+            {% endif %}
+        {% else %}
+            <p>Aucune carte cadeau trouvée.</p>
+        {% endif %}
+    </main>
+{% endblock %}

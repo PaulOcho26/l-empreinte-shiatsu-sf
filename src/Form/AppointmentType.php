@@ -37,6 +37,7 @@ class AppointmentType extends AbstractType
             ->add('date_time', DateTimeType::class, [
                 'label' => 'L\'ancrage horaire',
                 'widget' => 'single_text',
+                'required' => false,
                 'attr' => ['class' => 'w-full bg-transparent border-b border-zen-ink/10 py-3 font-eb-garamond text-lg outline-none focus:border-zen-forest transition-all']
             ])
         ;
@@ -46,6 +47,9 @@ class AppointmentType extends AbstractType
     {
         $resolver->setDefaults([
             'data_class' => Appointment::class,
+            'error_mapping' => [
+                'dateTime' => 'date_time',
+            ],
         ]);
     }
 }

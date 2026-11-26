@@ -7,6 +7,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\HttpFoundation\Request;
 
 final class DashboardController extends AbstractController
 {
@@ -15,7 +16,7 @@ final class DashboardController extends AbstractController
     {
         // On récupère tous les rendez-vous triés par date
         $appointments = $entityManager->getRepository(Appointment::class)->findBy(
-            [], 
+            [],
             ['dateTime' => 'ASC']
         );
 
@@ -23,14 +24,33 @@ final class DashboardController extends AbstractController
             'appointments' => $appointments, // On envoie la liste à l'index
         ]);
     }
-    #[Route('/admin/appointment/validate/{id}', name: 'app_admin_appointment_validate')]
-public function validateAppointment(Appointment $appointment, EntityManagerInterface $entityManager): Response
-{
-    $appointment->setStatus('CONFIRMÉ');
-    $entityManager->flush();
+    #[Route(
+        '/admin/appointment/validate/{id}',
+        name: 'app_admin_appointment_validate',
+        methods: ['POST']
+    )]
+    public function validateAppointment(
+        Appointment $appointment,
+        Request $request,
+        EntityManagerInterface $entityManager
+    ): Response {
+        if (
+            !$this->isCsrfTokenValid(
+                'validate_appointment_' . $appointment->getId(),
+                $request->request->get('_token')
+            )
+        ) {
+            throw $this->createAccessDeniedException('Jeton CSRF invalide.');
+        }
 
-    $this->addFlash('success', 'La synchronicité a été confirmée pour ' . $appointment->getPatient()->getFirstName());
+        $appointment->setStatus('CONFIRMÉ');
+        $entityManager->flush();
 
-    return $this->redirectToRoute('app_admin_dashboard');
-}
+        $this->addFlash(
+            'success',
+            'Le rendez-vous de ' . $appointment->getPatient()->getFirstName() . ' a été confirmé.'
+        );
+
+        return $this->redirectToRoute('app_admin_dashboard');
+    }
 }

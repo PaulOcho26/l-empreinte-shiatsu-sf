@@ -31,8 +31,12 @@
                     
                     {# BARRE DE RECHERCHE #}
                     <form action="{{ path('app_search') }}" method="GET" class="relative ml-4 group hidden sm:block">
-                        <input type="text" name="q" placeholder="Rechercher..." 
-                        class="bg-transparent border-b border-zen-ink/5 py-1 text-[10px] uppercase tracking-widest outline-none focus:border-zen-forest w-24 focus:w-40 transition-all placeholder:text-zen-ink/20">
+                        <input
+                            type="text"
+                            name="q"
+                            placeholder="Rechercher..."
+                            class="bg-transparent border-b border-zen-ink/5 py-1 text-[10px] uppercase tracking-widest outline-none focus:border-zen-forest w-24 focus:w-40 transition-all placeholder:text-zen-ink/20"
+                        >
                         <button type="submit" class="absolute right-0 bottom-2 opacity-20 group-hover:opacity-100 transition-opacity">🔍</button>
                     </form>
 
@@ -47,7 +51,7 @@
                             </a>
                         {% endif %}
 
-                        <a href="{{ path('app_member_dashboard') }}" class="text-zen-forest italic lowercase font-normal mr-3 hover:text-zen-ink transition-colors hidden lg:block">
+                        <a href="{{ path('app_member_dashboard') }}" class="text-zen-forest italic lowercase font-normal mr-3 hover:text-zen-ink transition-colors hidden md:block">
                             {{ app.user.firstName }}
                         </a>
                         <a href="{{ path('app_logout') }}" class="hover:text-red-800 transition-colors uppercase text-[9px] tracking-widest">Déconnexion</a>
@@ -68,11 +72,13 @@
             <div class="max-w-[1440px] mx-auto px-[150px] mt-8">
                 {% for label, messages in app.flashes %}
                     {% for message in messages %}
-                    <div class="flash-message p-4 mb-4 font-eb-garamond italic text-sm border rounded-sm transition-opacity duration-1000
-                        {{ label == 'success' ? 'bg-zen-forest/10 text-zen-forest border-zen-forest/20' : 'bg-zen-ink/5 text-zen-ink border-zen-ink/10' }}">
-                        {{ message }}
-                        <button onclick="this.parentElement.remove()" class="float-right opacity-30 hover:opacity-100">✕</button>
-                    </div>
+                        <div
+                            class="flash-message p-4 mb-4 font-eb-garamond italic text-sm border rounded-sm transition-opacity duration-1000
+                        {{ label == 'success' ? 'bg-zen-forest/10 text-zen-forest border-zen-forest/20' : 'bg-zen-ink/5 text-zen-ink border-zen-ink/10' }}"
+                        >
+                            {{ message }}
+                            <button onclick="this.parentElement.remove()" class="float-right opacity-30 hover:opacity-100">✕</button>
+                        </div>
                     {% endfor %}
                 {% endfor %}
             </div>
@@ -81,9 +87,9 @@
         </div>
 
         <script>
-            document.querySelectorAll('.flash-message').forEach(flash => {
+            document.querySelectorAll(".flash-message").forEach((flash) => {
                 setTimeout(() => {
-                    flash.style.opacity = '0';
+                    flash.style.opacity = "0";
                     setTimeout(() => flash.remove(), 1000);
                 }, 5000);
             });

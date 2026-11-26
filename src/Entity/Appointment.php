@@ -5,6 +5,7 @@ namespace App\Entity;
 use App\Repository\AppointmentRepository;
 use Doctrine\ORM\Mapping as ORM;
 use Symfony\Component\Uid\Uuid;
+use Symfony\Component\Validator\Constraints as Assert;
 
 #[ORM\Entity(repositoryClass: AppointmentRepository::class)]
 class Appointment
@@ -15,6 +16,7 @@ class Appointment
     #[ORM\CustomIdGenerator(class: 'doctrine.uuid_generator')]
     private ?Uuid $id = null;
 
+    #[Assert\NotNull(message: 'Veuillez sélectionner un créneau.')]
     #[ORM\Column]
     private ?\DateTimeImmutable $dateTime = null;
 
@@ -38,7 +40,7 @@ class Appointment
         return $this->dateTime;
     }
 
-    public function setDateTime(\DateTimeImmutable $dateTime): static
+    public function setDateTime(?\DateTimeImmutable $dateTime): static
     {
         $this->dateTime = $dateTime;
         return $this;

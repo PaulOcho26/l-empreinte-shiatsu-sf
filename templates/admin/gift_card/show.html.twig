@@ -1,0 +1,31 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Carte cadeau | Administration{% endblock %}
+
+{% block body %}
+    <main class="mx-auto max-w-3xl px-6 py-16 text-zen-ink">
+        <a class="underline" href="{{ path('app_admin_gift_card_index') }}">Retour aux cartes cadeaux</a>
+        <h1 class="my-6 font-cormorant text-5xl">Carte cadeau</h1>
+
+        {% set status = card.effectiveStatus %}
+        <dl class="grid gap-4 rounded-lg border border-zen-ink/20 bg-white/70 p-6 sm:grid-cols-2">
+            <div><dt class="font-semibold">Code</dt><dd class="break-all font-mono">{{ card.code }}</dd></div>
+            <div><dt class="font-semibold">Montant</dt><dd>{{ card.amount|number_format(2, ',', ' ') }} €</dd></div>
+            <div><dt class="font-semibold">Acheteur</dt><dd>{{ card.purchaserName }}<br>{{ card.purchaserEmail }}</dd></div>
+            <div><dt class="font-semibold">Bénéficiaire</dt><dd>{{ card.recipientName }}</dd></div>
+            <div><dt class="font-semibold">Date d’achat</dt><dd>{{ card.createdAt|date('d/m/Y à H:i') }}</dd></div>
+            <div><dt class="font-semibold">Expiration</dt><dd>{{ card.expiresAt ? card.expiresAt|date('d/m/Y à H:i') : 'Aucune échéance enregistrée' }}</dd></div>
+            <div><dt class="font-semibold">Statut</dt><dd>{{ status.label() }}</dd></div>
+            {% if card.message is not empty %}
+                <div class="sm:col-span-2"><dt class="font-semibold">Message</dt><dd class="whitespace-pre-wrap break-words">{{ card.message }}</dd></div>
+            {% endif %}
+        </dl>
+
+        {% if status.value == 'AVAILABLE' %}
+            <form method="post" action="{{ path('app_admin_gift_card_consume', {id: card.id}) }}" class="mt-6">
+                <input type="hidden" name="_token" value="{{ csrf_token('consume_gift_card_' ~ card.id) }}">
+                <button type="submit" class="rounded bg-zen-forest px-5 py-3 font-semibold text-white">Marquer comme utilisée</button>
+            </form>
+        {% endif %}
+    </main>
+{% endblock %}

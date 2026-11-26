@@ -20,6 +20,7 @@ final class AppointmentController extends AbstractController
 
         $calendar = [];
         $today = new \DateTime('today');
+        $now = new \DateTimeImmutable();
         $appointmentRepo = $entityManager->getRepository(Appointment::class);
         $duration = $treatment ? $treatment->getDuration() : 60;
 
@@ -36,7 +37,8 @@ final class AppointmentController extends AbstractController
             foreach ($theoreticalSlots as $time) {
                 $slotDateTime = clone $currentDate;
                 $slotDateTime->modify($time);
-                $available = $appointmentRepo->isSlotAvailable($slotDateTime, $duration);
+                $available = $slotDateTime > $now
+                    && $appointmentRepo->isSlotAvailable($slotDateTime, $duration);
 
                 $dayData['slots'][] = [
                     'time' => $time,
@@ -61,6 +63,13 @@ final class AppointmentController extends AbstractController
             $requestedDate = $appointment->getDateTime();
             $selectedTreatment = $appointment->getTreatment();
             $submittedDuration = $selectedTreatment->getDuration();
+            if ($requestedDate <= $now) {
+                $this->addFlash('error', 'Ce créneau est déjà passé.');
+
+                return $this->redirectToRoute('app_appointment_new', [
+                    'id' => $selectedTreatment?->getId(),
+                ]);
+            }
 
             if ($requestedDate->format('N') == 7) {
                 $this->addFlash('error', 'Le Sanctuaire est clos le dimanche.');
@@ -85,13 +94,13 @@ final class AppointmentController extends AbstractController
             $entityManager->persist($appointment);
             $entityManager->flush();
 
-            $this->addFlash('success', 'Votre demande est transmise au Sanctuaire.');
+            $this->addFlash('success', 'Votre demande de rendez-vous a bien été transmise à Sandrine.');
 
             return $this->redirectToRoute('app_home');
         }
 
         return $this->render('appointment/new.html.twig', [
-            'form' => $form->createView(),
+            'form' => $form,
             'calendar' => $calendar,
             'selectedTreatment' => $treatment,
         ]);
