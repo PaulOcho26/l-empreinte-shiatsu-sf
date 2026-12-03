@@ -58,25 +58,27 @@ final class GiftCardCheckout
             if (!preg_match('#\\A(?:https://[a-zA-Z0-9.-]+|http://(?:localhost|127\\.0\\.0\\.1))(?::[0-9]+)?\\z#', $base)) {
                 throw new \LogicException('L’URL de retour Stripe de test est invalide.');
             }
-            $returnUrl = $base.'/cartes-cadeaux/'.$key.'/retour';
+            $returnUrl = $base . '/cartes-cadeaux/' . $key . '/retour';
             $session = $this->client->create([
                 'mode' => 'payment',
-                'payment_method_types' => ['card'],
+                'allowed_payment_method_types' => ['card'],
                 'client_reference_id' => (string) $payment->getId(),
                 'metadata' => ['gift_card_purchase' => $key],
                 'payment_intent_data' => ['metadata' => ['gift_card_purchase' => $key]],
                 'customer_email' => $payment->getGiftCardDetails()['purchaserEmail'],
-                'line_items' => [[
-                    'quantity' => 1,
-                    'price_data' => [
-                        'currency' => 'eur',
-                        'unit_amount' => $payment->getExpectedAmountCents(),
-                        'product_data' => ['name' => 'Carte cadeau L’Empreinte'],
-                    ],
-                ]],
+                'line_items' => [
+                    [
+                        'quantity' => 1,
+                        'price_data' => [
+                            'currency' => 'eur',
+                            'unit_amount' => $payment->getExpectedAmountCents(),
+                            'product_data' => ['name' => 'Carte cadeau L’Empreinte'],
+                        ],
+                    ]
+                ],
                 'success_url' => $returnUrl,
-                'cancel_url' => $returnUrl.'?annulation=1',
-            ], 'gift-card-checkout-test-'.$key);
+                'cancel_url' => $returnUrl . '?annulation=1',
+            ], 'gift-card-checkout-test-' . $key);
             $this->checkSession($session, $payment);
             $payment->setStripeCheckoutSessionId($session['id']);
 
@@ -129,8 +131,10 @@ final class GiftCardCheckout
             return;
         }
         $sessionId = $object['id'] ?? null;
-        if (!is_string($key) || !preg_match('/\A[a-f0-9]{32}\z/', $key)
-            || !self::isTestSessionId($sessionId) || ($object['livemode'] ?? null) !== false) {
+        if (
+            !is_string($key) || !preg_match('/\A[a-f0-9]{32}\z/', $key)
+            || !self::isTestSessionId($sessionId) || ($object['livemode'] ?? null) !== false
+        ) {
             throw new \InvalidArgumentException('Références Checkout de test invalides.');
         }
 
@@ -160,14 +164,16 @@ final class GiftCardCheckout
             if (($session['payment_status'] ?? null) === 'paid') {
                 $intent = $session['payment_intent'] ?? null;
                 $intentId = is_array($intent) ? ($intent['id'] ?? null) : null;
-                if (!is_string($intentId) || !preg_match('/\Api_[A-Za-z0-9]+\z/', $intentId)
+                if (
+                    !is_string($intentId) || !preg_match('/\Api_[A-Za-z0-9]+\z/', $intentId)
                     || ($session['status'] ?? null) !== 'complete'
                     || ($intent['status'] ?? null) !== 'succeeded'
                     || ($intent['livemode'] ?? null) !== false
                     || ($intent['currency'] ?? null) !== 'eur'
                     || ($intent['amount_received'] ?? null) !== $payment->getExpectedAmountCents()
                     || ($intent['metadata']['gift_card_purchase'] ?? null) !== $payment->getGiftCardRequestKey()
-                    || ($payment->getStripePaymentIntentId() !== null && $payment->getStripePaymentIntentId() !== $intentId)) {
+                    || ($payment->getStripePaymentIntentId() !== null && $payment->getStripePaymentIntentId() !== $intentId)
+                ) {
                     throw new \InvalidArgumentException('PaymentIntent différent du paiement attendu.');
                 }
 
@@ -193,14 +199,16 @@ final class GiftCardCheckout
 
     private function checkSession(array $session, Payment $payment): void
     {
-        if (!self::isTestSessionId($session['id'] ?? null)
+        if (
+            !self::isTestSessionId($session['id'] ?? null)
             || ($session['livemode'] ?? null) !== false
             || ($session['mode'] ?? null) !== 'payment'
             || ($session['currency'] ?? null) !== 'eur'
             || ($session['amount_total'] ?? null) !== $payment->getExpectedAmountCents()
             || ($session['client_reference_id'] ?? null) !== (string) $payment->getId()
             || ($session['metadata']['gift_card_purchase'] ?? null) !== $payment->getGiftCardRequestKey()
-            || ($payment->getStripeCheckoutSessionId() !== null && $session['id'] !== $payment->getStripeCheckoutSessionId())) {
+            || ($payment->getStripeCheckoutSessionId() !== null && $session['id'] !== $payment->getStripeCheckoutSessionId())
+        ) {
             throw new \InvalidArgumentException('Session Stripe différente de l’achat attendu.');
         }
     }

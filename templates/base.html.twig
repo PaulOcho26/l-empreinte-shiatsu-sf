@@ -1,10 +1,12 @@
 <!DOCTYPE html>
-<html>
+<html lang="fr">
     <head>
         <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
         <title>{% block title %}L'Empreinte - Shiatsu & MTC{% endblock %}</title>
         <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 128 128%22><text y=%221.2em%22 font-size=%2290%22>🏮</text></svg>">
-        
+
         {{ importmap('app') }}
 
         {% block stylesheets %}{% endblock %}
@@ -13,63 +15,134 @@
 
     <body class="bg-zen-sand text-zen-ink antialiased">
 
-    
-        {# 2. HEADER MASTER #}
-        <header class="fixed top-0 w-full z-[100] bg-zen-sand/80 backdrop-blur-md border-b border-zen-ink/5">
-            <nav class="max-w-[1440px] mx-auto px-6 md:px-12 h-20 flex items-center justify-between font-eb-garamond">
+        {# HEADER MASTER #}
+        <header class="fixed top-0 w-full z-[100] bg-zen-sand/95 backdrop-blur-md border-b border-zen-ink/5">
+
+            <nav class="max-w-[1440px] mx-auto px-4 md:px-8 h-20 flex items-center justify-between gap-3 font-eb-garamond">
+
                 {# LOGO #}
-                <a href="{{ path('app_home') }}" class="text-xl font-cormorant italic tracking-widest uppercase text-zen-ink flex-none">
+                <a href="{{ path('app_home') }}" class="text-xl font-cormorant italic tracking-widest uppercase text-zen-ink flex-none whitespace-nowrap">
                     L'Empreinte
                 </a>
 
-                {# BLOC CENTRAL DE NAVIGATION #}
-                <div class="flex flex-1 justify-center items-center gap-4 lg:gap-8 text-[10px] uppercase tracking-[0.25em] font-medium text-zen-ink/70">
+                {# NAVIGATION ORDINATEUR #}
+                <div class="hidden xl:flex flex-1 justify-center items-center gap-4 2xl:gap-6 text-[10px] uppercase tracking-[0.15em] font-medium text-zen-ink/70 whitespace-nowrap">
+
                     <a href="{{ path('app_treatment_index') }}" class="hover:text-zen-forest transition-colors">Soins</a>
                     <a href="{{ path('app_sanctuary_index') }}" class="hover:text-zen-forest transition-colors">Sanctuaire</a>
                     <a href="{{ path('app_lexicon_index') }}" class="hover:text-zen-forest transition-colors">Lexique</a>
                     <a href="{{ path('app_exchange_init') }}" class="hover:text-zen-forest transition-colors">Contact</a>
-                    
-                    {# BARRE DE RECHERCHE #}
-                    <form action="{{ path('app_search') }}" method="GET" class="relative ml-4 group hidden sm:block">
+
+                    <form action="{{ path('app_search') }}" method="GET" class="relative">
                         <input
-                            type="text"
+                            type="search"
                             name="q"
+                            aria-label="Rechercher"
                             placeholder="Rechercher..."
-                            class="bg-transparent border-b border-zen-ink/5 py-1 text-[10px] uppercase tracking-widest outline-none focus:border-zen-forest w-24 focus:w-40 transition-all placeholder:text-zen-ink/20"
+                            class="bg-transparent border-b border-zen-ink/10 py-1 text-[10px] uppercase tracking-widest outline-none focus:border-zen-forest w-24"
                         >
-                        <button type="submit" class="absolute right-0 bottom-2 opacity-20 group-hover:opacity-100 transition-opacity">🔍</button>
                     </form>
 
-                    <div class="h-4 w-[1px] bg-zen-ink/10 mx-2"></div>
-                    
-                    {# LOGIQUE UTILISATEUR #}
                     {% if app.user %}
                         {% if is_granted('ROLE_ADMIN') %}
-                            <a href="{{ path('app_admin_dashboard') }}" class="text-zen-forest font-bold tracking-[0.1em] mr-4 flex items-center gap-2">
-                                <span class="w-1.5 h-1.5 bg-zen-forest rounded-full"></span>
+                            <a href="{{ path('app_admin_dashboard') }}" class="text-zen-forest font-bold">
                                 Administration
+                            </a>
+
+                            <a href="{{ path('app_admin_gift_card_index') }}" class="text-zen-forest font-bold hover:text-zen-ink">
+                                Cartes cadeaux
                             </a>
                         {% endif %}
 
-                        <a href="{{ path('app_member_dashboard') }}" class="text-zen-forest italic lowercase font-normal mr-3 hover:text-zen-ink transition-colors hidden md:block">
+                        <a href="{{ path('app_member_dashboard') }}" class="text-zen-forest italic lowercase">
                             {{ app.user.firstName }}
                         </a>
-                        <a href="{{ path('app_logout') }}" class="hover:text-red-800 transition-colors uppercase text-[9px] tracking-widest">Déconnexion</a>
+
+                        <a href="{{ path('app_logout') }}" class="hover:text-red-800 transition-colors">
+                            Déconnexion
+                        </a>
                     {% else %}
-                        <a href="{{ path('app_login') }}" class="hover:text-zen-forest transition-colors">Connexion</a>
+                        <a href="{{ path('app_login') }}" class="hover:text-zen-forest">
+                            Connexion
+                        </a>
                     {% endif %}
                 </div>
 
                 {# BOUTON RÉSERVER #}
-                <a href="{{ path('app_appointment_new') }}" class="flex-none border border-zen-ink text-zen-ink px-8 py-2.5 text-[11px] font-bold uppercase tracking-[0.2em] rounded-full hover:bg-zen-ink hover:text-zen-sand transition-all shadow-sm ml-4">
+                <a href="{{ path('app_appointment_new') }}" class="flex-none border border-zen-ink text-zen-ink px-3 sm:px-6 py-2.5 text-[10px] font-bold uppercase tracking-widest rounded-full hover:bg-zen-ink hover:text-zen-sand transition-all whitespace-nowrap">
                     Réserver
                 </a>
+
+                {# NAVIGATION MOBILE ET TABLETTE #}
+                <details class="xl:hidden flex-none">
+
+                    <summary class="cursor-pointer list-none text-zen-ink flex items-center gap-1">
+                        <span class="text-xl" aria-hidden="true">☰</span>
+                        <span class="text-xs uppercase">Menu</span>
+                    </summary>
+
+                    <div class="absolute inset-x-0 top-full bg-zen-sand border-b border-zen-ink/10 shadow-lg px-6 py-6 max-h-[calc(100dvh-5rem)] overflow-y-auto">
+
+                        <div class="flex flex-col gap-5 text-sm uppercase tracking-widest">
+
+                            <a href="{{ path('app_home') }}">Accueil</a>
+                            <a href="{{ path('app_treatment_index') }}">Soins</a>
+                            <a href="{{ path('app_sanctuary_index') }}">Sanctuaire</a>
+                            <a href="{{ path('app_lexicon_index') }}">Lexique</a>
+                            <a href="{{ path('app_exchange_init') }}">Contact</a>
+
+                            <form action="{{ path('app_search') }}" method="GET" class="flex gap-2">
+                                <input
+                                    type="search"
+                                    name="q"
+                                    aria-label="Rechercher"
+                                    placeholder="Rechercher..."
+                                    class="min-w-0 flex-1 bg-transparent border-b border-zen-ink/20 py-2 outline-none"
+                                >
+                                <button type="submit" class="text-zen-forest">Rechercher</button>
+                            </form>
+
+                            <hr class="border-zen-ink/10">
+
+                            {% if app.user %}
+
+                                {% if is_granted('ROLE_ADMIN') %}
+                                    <a href="{{ path('app_admin_dashboard') }}" class="font-bold text-zen-forest">
+                                        Administration
+                                    </a>
+
+                                    <a href="{{ path('app_admin_gift_card_index') }}" class="font-bold text-zen-forest">
+                                        Cartes cadeaux
+                                    </a>
+                                {% endif %}
+
+                                <a href="{{ path('app_member_dashboard') }}">
+                                    Mon espace personnel
+                                </a>
+
+                                <a href="{{ path('app_logout') }}" class="text-red-800">
+                                    Déconnexion
+                                </a>
+
+                            {% else %}
+
+                                <a href="{{ path('app_login') }}" class="font-bold text-zen-forest">
+                                    Connexion
+                                </a>
+
+                            {% endif %}
+
+                        </div>
+                    </div>
+                </details>
+
             </nav>
         </header>
 
         <div class="pt-20">
+
             {# ZONE DES MESSAGES FLASH #}
-            <div class="max-w-[1440px] mx-auto px-[150px] mt-8">
+            <div class="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-[150px] mt-8">
                 {% for label, messages in app.flashes %}
                     {% for message in messages %}
                         <div

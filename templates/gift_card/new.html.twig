@@ -7,7 +7,7 @@
         <h1 class="mb-3 font-cormorant text-5xl">Offrir une carte cadeau</h1>
         <p class="mb-8">Choisissez le montant et personnalisez votre carte. Le PDF sera envoyé par e-mail après confirmation du paiement.</p>
 
-        {{ form_start(form, {attr: {class: 'space-y-5 rounded-lg border border-zen-ink/20 bg-white/70 p-6'}}) }}
+        {{ form_start(form, {attr: {'data-turbo': 'false', class: 'space-y-5 rounded-lg border border-zen-ink/20 bg-white/70 p-6'}}) }}
             {{ form_errors(form) }}
             {% for field in [form.amount, form.purchaserName, form.purchaserEmail, form.recipientName, form.message] %}
                 <div>

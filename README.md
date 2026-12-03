@@ -1,91 +1,288 @@
 # L'EMPREINTE 🌿
 
-**Framework de services numériques pour praticiens de santé holistique.**
+Framework de services numériques pour praticiens de santé holistique.
 
-Ce projet est une application Symfony 8 conçue pour offrir une autonomie totale aux praticiens (gestion de catalogue, lexique thérapeutique, blog saisonnier) tout en garantissant la souveraineté des données de santé.
+Application Symfony destinée à la gestion des rendez-vous,
+des cartes cadeaux, des prestations, des contenus et des espaces
+personnels, avec une attention particulière portée à la protection
+des données.
 
-## 🛠 Environnement Technique
+## 1. Environnement technique
 
-- **PHP :** 8.4 (Typage strict)
-- **Framework :** Symfony 8.0.\*
-- **Serveur d'application :** FrankenPHP (Docker)
-- **Base de données :** PostgreSQL 14
-- **Gestion des actifs :** Symfony AssetMapper (Zéro Node.js)
-- **CSS :** Tailwind CSS v4
+- PHP 8.4
+- Symfony 8.0
+- FrankenPHP
+- Docker Compose
+- PostgreSQL 14
+- Symfony AssetMapper
+- Tailwind CSS v4
+- Symfony Messenger
+- Stripe Checkout
+- Python 3 et ReportLab pour la génération des PDF
+- Mailpit pour les courriels de test
 
-## 🚀 Installation (Développement)
+## 2. Configuration locale confidentielle
 
-1. **Lancer l'infrastructure :**
+Les fichiers suivants sont exclus de Git et doivent être
+configurés individuellement sur chaque environnement.
 
-    ```bash
-    docker compose up -d
+### .env.docker.local
 
-     Installer les dépendances :
-     code Bash
+- POSTGRES_PASSWORD
+- DATABASE_URL
 
-     docker compose exec php composer install
+La connexion Docker utilise le service `database`,
+le port 5432, la base `l_empreinte` et le rôle `sandrine`.
 
-     Préparer la base de données :
-     code Bash
+Sur une base existante, modifier POSTGRES_PASSWORD ne suffit
+pas à changer le mot de passe du rôle PostgreSQL.
 
-     docker compose exec php php bin/console doctrine:database:create
-     docker compose exec php php bin/console doctrine:migrations:migrate --no-interaction
-     docker compose exec php php bin/console doctrine:fixtures:load --no-interaction
+### .env.pgadmin.local
 
-     Compiler les styles :
-     code Bash
+- PGADMIN_DEFAULT_PASSWORD
 
-     docker compose exec php php bin/console tailwind:build
-    ```
+### .env.local
 
-🔐 Sécurité & Confidentialité
+- DATABASE_URL
+- MAILER_DSN
+- STRIPE_TEST_SECRET_KEY
+- STRIPE_TEST_WEBHOOK_SECRET
 
-    Identifiants : Usage systématique d'UUID pour l'anonymisation des dossiers patients dans les URLs.
+La connexion PostgreSQL hors Docker est distincte de celle
+utilisée dans Docker.
 
-    Hachage : Mots de passe sécurisés via l'algorithme natif de Symfony.
+### .env.dev.local
 
-    RGPD : Gestion native du droit à l'oubli via les suppressions en cascade.
+- APP_SECRET
 
-📅 Algorithme de Réservation
+Générer un secret aléatoire lors de la première installation,
+sans écraser un secret déjà configuré.
 
-Le système garantit une "respiration" thérapeutique :
+Les secrets réels ne doivent jamais être enregistrés dans Git.
+La production devra disposer de ses propres secrets.
 
-    Amont : 30 minutes de préparation de l'espace.
+## 3. Installation et démarrage
 
-    Aval : 15 minutes de transition entre deux patients.
-
-code Code
-
----
-
-### 3. Petit conseil pour la suite
-
-Une fois que tu as déplacé le fichier et collé le texte, n'oublie pas de faire un petit commit Git pour acter cette création :
-
-```bash
-git add README.md
-git commit -m "docs: ajout du README professionnel"
-```
-
-### Livraison des cartes cadeaux
-
-Après application des migrations, configurer `MAILER_DSN` dans `.env.local` avec le transport SMTP de test, puis lancer le worker dédié dans le même environnement que l’application.
+Préparer les fichiers d'environnement confidentiels,
+puis démarrer l'infrastructure :
 
 ```bash
-php bin/console messenger:consume gift_cards
+docker compose up -d database php pgadmin
 ```
 
-Le worker utilise la table Messenger existante. Après épuisement des tentatives automatiques, identifier le message `DeliverGiftCard` dans la file d’échec, corriger l’incident puis relancer ce message par son identifiant.
+Installer les dépendances :
 
 ```bash
-php bin/console messenger:failed:show
-php bin/console messenger:failed:retry <id>
+docker compose exec php composer install
 ```
 
-La reprise utilise la carte émise et son PDF de référence s’il est déjà enregistré. Un envoi réussi indique que le transport a accepté le message. En cas d’arrêt entre cette acceptation et l’enregistrement du succès, un nouvel envoi du même PDF reste possible.
+Appliquer les migrations :
 
-### Remboursements des cartes cadeaux en test
+```bash
+docker compose exec php php bin/console doctrine:migrations:migrate --no-interaction
+```
 
-Depuis la fiche de la carte, un administrateur peut demander le remboursement intégral d’un paiement Stripe de test. La carte est bloquée pendant la vérification. Si Stripe confirme l’échec ou l’annulation, la carte retrouve son état précédent, sauf remboursement partiel externe à examiner.
+Compiler les styles :
 
-Pour la mise à jour automatique des remboursements, ajouter `refund.created`, `refund.updated` et `refund.failed` au webhook Stripe de test déjà configuré pour les cartes cadeaux. La fiche permet également de vérifier une demande en attente. Un remboursement effectué directement dans Stripe est pris en compte à la réception de son webhook. Si la carte a déjà été utilisée, le journal signale le conflit.
+```bash
+docker compose exec php php bin/console tailwind:build
+```
+
+Les fixtures ne doivent être chargées que sur une base
+de développement dédiée dont les données peuvent être effacées.
+
+## 4. Accès locaux
+
+- Application : http://localhost:8000
+- Administration : http://localhost:8000/admin
+- Cartes cadeaux : http://localhost:8000/cartes-cadeaux
+- Gestion des cartes : http://localhost:8000/admin/cartes-cadeaux
+- Gestion des achats : http://localhost:8000/admin/cartes-cadeaux/achats
+- pgAdmin : http://localhost:5050
+- Mailpit : http://localhost:8025
+
+Les ports de l'application et de pgAdmin sont actuellement
+restreints à l'ordinateur local.
+
+## 5. Cartes cadeaux
+
+Le parcours comprend :
+
+- Achat sans obligation de créer un compte.
+- Paiement sécurisé par Stripe Checkout.
+- Confirmation du paiement par webhook.
+- Émission automatique de la carte.
+- Génération du PDF selon le modèle K.
+- Envoi automatique par courriel.
+- Suivi administratif des achats.
+- Utilisation unique de la carte.
+- Annulation et remboursement.
+- Journalisation des opérations.
+- Protection contre les traitements multiples.
+
+L'intégration Stripe actuelle est exclusivement réservée
+aux paiements de test.
+
+## 6. Stripe CLI
+
+Démarrer l'écoute des événements dans un terminal dédié :
+
+```bash
+stripe listen \
+  --project-name=empreinte-test \
+  --device-name=empreinte-dev \
+  --events checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,checkout.session.expired,refund.created,refund.updated,refund.failed \
+  --forward-to http://localhost:8000/webhooks/stripe/cartes-cadeaux
+```
+
+Le secret de signature doit être renseigné dans le fichier
+.env.local et ne jamais être publié.
+
+Utiliser exclusivement les cartes bancaires fictives Stripe
+dans cet environnement.
+
+## 7. Livraison automatique des cartes cadeaux
+
+Symfony Messenger utilise une file dédiée : `gift_cards`.
+
+Le service Docker `worker` assure automatiquement
+la génération des PDF et l'envoi des courriels.
+
+Vérifier préalablement que Mailpit fonctionne sur la machine
+hôte, avec son interface sur le port 8025 et son serveur SMTP
+sur le port 1025, accessible depuis Docker.
+
+Le worker utilise :
+
+    smtp://host.docker.internal:1025
+
+Démarrer le worker :
+
+```bash
+docker compose up -d worker
+```
+
+Consulter son état :
+
+```bash
+docker compose logs --tail=80 worker
+docker compose exec php php bin/console messenger:stats
+```
+
+Examiner les messages en échec :
+
+```bash
+docker compose exec php php bin/console messenger:failed:show
+```
+
+Après correction de la cause, relancer uniquement le message
+concerné en remplaçant ID par son identifiant :
+
+```bash
+docker compose exec php php bin/console messenger:failed:retry ID
+```
+
+La reprise conserve la carte émise et son PDF de référence.
+
+Un envoi réussi signifie que le transport SMTP a accepté
+le message. En cas d'interruption entre cette acceptation
+et l'enregistrement du succès, un nouvel envoi du même PDF
+reste possible.
+
+Mailpit intercepte les courriels de test sans les envoyer
+aux destinataires réels.
+
+## 8. Remboursements
+
+Un administrateur peut demander le remboursement intégral
+d'un paiement Stripe de test.
+
+La carte est bloquée pendant la vérification du remboursement.
+
+Une carte utilisée ne peut pas être remboursée depuis
+l'administration.
+
+Les remboursements externes sont pris en compte par webhook.
+Un remboursement externe partiel ou concernant une carte
+déjà utilisée nécessite une vérification administrative.
+
+## 9. Réservation des rendez-vous
+
+La gestion des créneaux prend en compte la durée des séances
+et les intervalles nécessaires entre les rendez-vous.
+
+Les règles précises de disponibilité et leurs tests doivent
+être vérifiés avant la mise en production.
+
+## 10. Tests automatisés
+
+Les tests utilisent une base PostgreSQL distincte :
+
+    l_empreinte_test
+
+Vérifier son isolation avant toute exécution.
+
+```bash
+docker compose exec -T \
+  -e APP_ENV=test \
+  -e STRIPE_TEST_SECRET_KEY= \
+  -e MAILER_DSN=null://null \
+  php php bin/phpunit
+```
+
+Dernière validation : 3 décembre 2026.
+
+- 60 tests réussis.
+- 390 assertions.
+- Aucun échec.
+
+Un test manuel de livraison est également disponible dans :
+
+    tests/manual/gift-card-mailpit.php
+
+## 11. Sécurité
+
+- Aucun secret actif dans les fichiers versionnés.
+- Séparation des environnements de développement,
+  de test et de production.
+- Contrôle des accès administratifs.
+- Vérification des signatures des webhooks Stripe.
+- Vérification des données de paiement auprès de Stripe.
+- Protection contre les opérations multiples.
+- Sauvegarde de la base avant toute migration importante.
+
+## 12. Déploiement et raccordement à WordPress
+
+Priorité : permettre la commercialisation des cartes cadeaux
+depuis le site WordPress actuel de Sandrine Tribhou,
+sans attendre la finalisation générale de L'Empreinte.
+
+Le moteur Symfony doit rester unique et réutilisable
+lors du remplacement ultérieur de WordPress.
+
+Travaux restant à réaliser :
+
+- Vérification des possibilités d'hébergement chez PlanetHoster.
+- Déploiement sécurisé du parcours cartes cadeaux.
+- Adaptation de l'intégration Stripe aux paiements réels.
+- Nouveau secret de signature du webhook.
+- Configuration du véritable serveur SMTP.
+- Configuration durable du worker sur l'hébergement.
+- Vérification responsive sur ordinateur et smartphone.
+- Raccordement au site WordPress.
+- Validation d'un premier paiement réel.
+- Ouverture de la vente.
+
+L'application complète n'est pas encore en bêta publique.
+
+## 13. Arrêt de l'environnement local
+
+Arrêter Stripe CLI avec Ctrl+C dans son terminal dédié.
+
+Puis :
+
+```bash
+docker compose stop
+```
+
+Les données PostgreSQL sont conservées.

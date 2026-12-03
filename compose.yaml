@@ -5,33 +5,58 @@ services:
       dockerfile: Dockerfile
     restart: always
     ports:
-      - "8000:80"
+      - "127.0.0.1:8000:80"
     volumes:
       - .:/app
+    env_file:
+      - .env.docker.local
     environment:
       - SERVER_NAME=:80
       - APP_RUNTIME=Symfony\Component\Runtime\SymfonyRuntime
-      - DATABASE_URL=postgresql://sandrine:182618@database:5432/l_empreinte?serverVersion=14&charset=utf8
     depends_on:
       - database
-
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    entrypoint: ["php", "bin/console"]
+    command:
+      - messenger:consume
+      - gift_cards
+      - --time-limit=3600
+      - --memory-limit=128M
+      - --no-interaction
+    volumes:
+      - .:/app
+    env_file:
+      - .env.docker.local
+    environment:
+      MAILER_DSN: "smtp://host.docker.internal:1025"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      - database
   database:
     image: postgres:14-alpine
     restart: always
+    env_file:
+      - .env.docker.local
     environment:
       - POSTGRES_DB=l_empreinte
       - POSTGRES_USER=sandrine
-      - POSTGRES_PASSWORD=182618
     volumes:
       - db_data:/var/lib/postgresql/data
 
   pgadmin:
     image: dpage/pgadmin4
+    restart: always
+    env_file:
+      - .env.pgadmin.local
     environment:
       PGADMIN_DEFAULT_EMAIL: admin@admin.com
-      PGADMIN_DEFAULT_PASSWORD: admin
     ports:
-      - "5050:80"
+      - "127.0.0.1:5050:80"
     depends_on:
       - database
 

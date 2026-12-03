@@ -39,7 +39,7 @@ final class GiftCardCheckoutTest extends TestCase
             self::assertSame('42', $parameters['client_reference_id']);
             self::assertSame(8550, $parameters['line_items'][0]['price_data']['unit_amount']);
             self::assertSame('eur', $parameters['line_items'][0]['price_data']['currency']);
-            self::assertSame(['card'], $parameters['payment_method_types']);
+            self::assertSame(['card'], $parameters['allowed_payment_method_types']);
             self::assertSame('http://localhost:8000/cartes-cadeaux/'.self::KEY.'/retour', $parameters['success_url']);
             if (++$attempt === 1) {
                 throw new \RuntimeException('Réponse perdue');
