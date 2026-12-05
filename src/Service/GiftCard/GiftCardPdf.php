@@ -11,6 +11,8 @@ final class GiftCardPdf
     public function __construct(
         #[Autowire('%kernel.project_dir%')]
         private readonly string $projectDir,
+        #[Autowire('%env(GIFT_CARD_PYTHON_BINARY)%')]
+        private readonly string $pythonBinary = '/usr/bin/python3',
     ) {
     }
 
@@ -29,7 +31,7 @@ final class GiftCardPdf
             'watermark' => $withWatermark,
         ], JSON_THROW_ON_ERROR);
 
-        $process = new Process(['/usr/bin/python3', $this->projectDir.'/src/Service/GiftCard/render_pdf.py']);
+        $process = new Process([$this->pythonBinary, $this->projectDir.'/src/Service/GiftCard/render_pdf.py']);
         $process->setInput($data);
         $process->setTimeout(10);
         $process->mustRun();
