@@ -251,6 +251,38 @@ Un test manuel de livraison est également disponible dans :
 - Protection contre les opérations multiples.
 - Sauvegarde de la base avant toute migration importante.
 
+### Création du premier administrateur
+
+Depuis une console Linux autorisée, vérifier l'environnement et la base
+ciblée. Ouvrir un terminal interactif (TTY) et lancer, sur l'application
+déjà déployée et dont le schéma est à jour :
+
+```bash
+APP_ENV=prod APP_DEBUG=0 php bin/console app:create-admin
+```
+
+Renseigner l'identité et l'adresse d'une boîte dédiée et contrôlée par le
+titulaire. Attendre chaque invite avant de saisir ou de confirmer un mot
+de passe unique généré par un gestionnaire. La saisie exige un terminal
+avec `stty` et PHP CLI avec `pcntl`. La commande refuse une adresse déjà
+utilisée, y compris si seule la casse diffère. Après le message de succès,
+vérifier la connexion via `/login` et l'accès à `/admin`.
+
+### Corrections de sécurité avant l'ouverture publique
+
+- Exiger une session authentifiée correspondant au compte avant de lui
+  rattacher un échange. Le formulaire public rattache actuellement un
+  message à un compte existant à partir de la seule adresse fournie.
+- Mettre en place et vérifier la limitation des tentatives de connexion.
+  Le pare-feu Symfony principal ne la configure pas actuellement.
+- Activer une protection CSRF spécifique à la déconnexion. La route
+  `/logout` accepte actuellement la déconnexion sans vérifier de jeton.
+- Garantir en base l'unicité des adresses sans distinction de casse.
+  La commande recherche les adresses sans distinction de casse avant
+  insertion. Deux écritures concurrentes avec des casses différentes
+  peuvent passer ce contrôle.
+  L'index actuel garantit uniquement l'unicité des valeurs exactes.
+
 ## 12. Déploiement et raccordement à WordPress
 
 Priorité : permettre la commercialisation des cartes cadeaux
