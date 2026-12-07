@@ -30,6 +30,8 @@ final class GiftCardDeliveryService
         private readonly TransportInterface $transport,
         #[Autowire('%env(MAILER_DSN)%')]
         private readonly string $mailerDsn,
+        #[Autowire('%env(GIFT_CARD_MAIL_FROM)%')]
+        private readonly string $mailFrom,
     ) {
     }
 
@@ -177,8 +179,11 @@ final class GiftCardDeliveryService
             throw new \RuntimeException('Le transport e-mail des cartes cadeaux est désactivé.');
         }
         $pdf = $delivery->getPdf() ?? throw new \LogicException('Le PDF de référence doit être généré avant l’envoi.');
+        $from = new Address($this->mailFrom, 'L’Empreinte – Sandrine Tribhou');
+        $address = $from->getAddress();
+        $domain = substr($address, strrpos($address, '@') + 1);
         $email = (new TemplatedEmail())
-            ->from(new Address('contact@l-empreinte.fr', 'L’Empreinte – Sandrine Tribhou'))
+            ->from($from)
             ->to($card->getPurchaserEmail())
             ->subject('Votre carte cadeau L’Empreinte')
             ->htmlTemplate('emails/gift_card.html.twig')
@@ -187,7 +192,7 @@ final class GiftCardDeliveryService
                 'recipientName' => $card->getRecipientName(),
             ])
             ->attach($pdf, 'carte-cadeau-l-empreinte.pdf', 'application/pdf');
-        $email->getHeaders()->addIdHeader('Message-ID', sprintf('gift-card-%d@l-empreinte.fr', $card->getId()));
+        $email->getHeaders()->addIdHeader('Message-ID', sprintf('gift-card-%d@%s', $card->getId(), $domain));
 
         // The Messenger worker sends synchronously so we record transport acceptance.
         if ($this->transport->send($email) === null) {

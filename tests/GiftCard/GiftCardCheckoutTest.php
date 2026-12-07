@@ -266,6 +266,7 @@ final class GiftCardCheckoutTest extends TestCase
             new GiftCardPdf(dirname(__DIR__, 2)),
             $this->createStub(TransportInterface::class),
             'smtp://localhost',
+            'cartes-cadeaux@tests.example.test',
         );
 
         return new GiftCardCheckout($repository, $stripe, $giftCards, $delivery, 'http://localhost:8000');

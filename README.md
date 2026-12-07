@@ -45,6 +45,7 @@ pas à changer le mot de passe du rôle PostgreSQL.
 
 - DATABASE_URL
 - MAILER_DSN
+- GIFT_CARD_MAIL_FROM (surcharge facultative pour les cartes cadeaux)
 - STRIPE_TEST_SECRET_KEY
 - STRIPE_TEST_WEBHOOK_SECRET
 
@@ -145,18 +146,34 @@ dans cet environnement.
 
 Symfony Messenger utilise une file dédiée : `gift_cards`.
 
-Le service Docker `worker` assure automatiquement
-la génération des PDF et l'envoi des courriels.
+Le worker `gift_cards` génère le PDF et l’envoie à l’acheteur
+de façon synchrone via le transport configuré par `MAILER_DSN`.
+
+En production sur PlanetHoster, l’adresse `GIFT_CARD_MAIL_FROM`
+est `contact@cartes-cadeaux.sandrinetribhou-shiatsu.fr` par défaut.
+Toute surcharge doit être disponible dans l’environnement du worker.
+Si le déploiement utilise un fichier `.env.local.php` généré, le
+régénérer après modification des fichiers `.env`. Redémarrer le worker
+après le déploiement ou un changement de configuration.
+
+Le nom affiché est « L’Empreinte – Sandrine Tribhou ». Le `Message-ID`
+suit le format `gift-card-<id>@<domaine-expéditeur>` et reste identique
+pour une même carte tant que le domaine configuré reste le même.
+SPF, DKIM et DMARC ont été validés sur des envois réels depuis Symfony.
+Le classement en spam reste à surveiller.
+
+### Développement avec Mailpit
 
 Vérifier préalablement que Mailpit fonctionne sur la machine
 hôte, avec son interface sur le port 8025 et son serveur SMTP
 sur le port 1025, accessible depuis Docker.
 
-Le worker utilise :
+Le worker Docker utilise `smtp://host.docker.internal:1025`.
+L’environnement `dev` utilise `cartes-cadeaux@example.test` comme expéditeur.
+Pour l’exécution locale hors Docker, régler `MAILER_DSN` sur
+`smtp://127.0.0.1:1025` dans `.env.dev.local`.
 
-    smtp://host.docker.internal:1025
-
-Démarrer le worker :
+Démarrer le worker Docker :
 
 ```bash
 docker compose up -d worker
@@ -222,6 +239,10 @@ Les tests utilisent une base PostgreSQL distincte :
 
 Vérifier son isolation avant toute exécution.
 
+L’environnement `test` utilise `cartes-cadeaux@tests.example.test`
+comme expéditeur. Les tests de livraison simulent l’acceptation et
+l’échec SMTP. La commande ci-dessous désactive le transport réel.
+
 ```bash
 docker compose exec -T \
   -e APP_ENV=test \
@@ -230,11 +251,8 @@ docker compose exec -T \
   php php bin/phpunit
 ```
 
-Dernière validation : 3 décembre 2026.
-
-- 60 tests réussis.
-- 390 assertions.
-- Aucun échec.
+Pour cibler les tests cartes cadeaux, ajouter `tests/GiftCard`
+à la commande PHPUnit.
 
 Un test manuel de livraison est également disponible dans :
 
@@ -298,7 +316,6 @@ Travaux restant à réaliser :
 - Déploiement sécurisé du parcours cartes cadeaux.
 - Adaptation de l'intégration Stripe aux paiements réels.
 - Nouveau secret de signature du webhook.
-- Configuration du véritable serveur SMTP.
 - Configuration durable du worker sur l'hébergement.
 - Vérification responsive sur ordinateur et smartphone.
 - Raccordement au site WordPress.

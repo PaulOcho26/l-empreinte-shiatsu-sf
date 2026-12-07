@@ -75,7 +75,10 @@ final class GiftCardDeliveryTest extends TestCase
         $transport->expects(self::exactly(2))->method('send')->willReturnCallback(
             static function (TemplatedEmail $email) use (&$attempt, &$original, $delivery): SentMessage {
                 self::assertSame(Status::COMPLETED, $delivery->getGenerationStatus());
-                self::assertSame(['gift-card-123@l-empreinte.fr'], $email->getHeaders()->get('Message-ID')->getBody());
+                self::assertSame('cadeaux@envoi.example.test', $email->getFrom()[0]->getAddress());
+                self::assertSame('L’Empreinte – Sandrine Tribhou', $email->getFrom()[0]->getName());
+                self::assertSame('cadeaux@envoi.example.test', Envelope::create($email)->getSender()->getAddress());
+                self::assertSame(['gift-card-123@envoi.example.test'], $email->getHeaders()->get('Message-ID')->getBody());
                 if (++$attempt === 1) {
                     $original = $email->getAttachments()[0]->getBody();
 
@@ -89,7 +92,7 @@ final class GiftCardDeliveryTest extends TestCase
         );
 
         try {
-            ($this->service($payment, $delivery, $transport, dirname(__DIR__, 2)))($message);
+            ($this->service($payment, $delivery, $transport, dirname(__DIR__, 2), mailFrom: 'cadeaux@envoi.example.test'))($message);
             self::fail('Le premier envoi doit échouer.');
         } catch (TransportException $exception) {
             self::assertSame('Incident SMTP simulé', $exception->getMessage());
@@ -98,7 +101,7 @@ final class GiftCardDeliveryTest extends TestCase
         }
 
         // Using a broken render path proves the retry does not invoke the renderer at all.
-        $retry = $this->service($payment, $delivery, $transport, __DIR__.'/missing-project');
+        $retry = $this->service($payment, $delivery, $transport, __DIR__.'/missing-project', mailFrom: 'cadeaux@envoi.example.test');
         $retry($message);
         $retry($message);
         self::assertSame(Status::COMPLETED, $delivery->getSendStatus());
@@ -156,7 +159,15 @@ final class GiftCardDeliveryTest extends TestCase
         });
         $transport = $this->createMock(TransportInterface::class);
         $transport->expects(self::never())->method('send');
-        $service = new GiftCardDeliveryService($em, $repository, $bus, new GiftCardPdf(__DIR__.'/missing-project'), $transport, 'smtp://localhost');
+        $service = new GiftCardDeliveryService(
+            $em,
+            $repository,
+            $bus,
+            new GiftCardPdf(__DIR__.'/missing-project'),
+            $transport,
+            'smtp://localhost',
+            'cartes-cadeaux@tests.example.test',
+        );
 
         self::assertTrue($service->retryFailed($card, 'admin@example.test'));
         self::assertFalse($service->retryFailed($card, 'admin@example.test'));
@@ -209,6 +220,7 @@ final class GiftCardDeliveryTest extends TestCase
         TransportInterface $transport,
         string $renderDirectory,
         string $dsn = 'smtp://localhost',
+        string $mailFrom = 'cartes-cadeaux@tests.example.test',
     ): GiftCardDeliveryService {
         $entityManager = $this->createMock(EntityManagerInterface::class);
         $entityManager->expects(self::never())->method('persist');
@@ -223,6 +235,7 @@ final class GiftCardDeliveryTest extends TestCase
             new GiftCardPdf($renderDirectory),
             $transport,
             $dsn,
+            $mailFrom,
         );
     }
 }
