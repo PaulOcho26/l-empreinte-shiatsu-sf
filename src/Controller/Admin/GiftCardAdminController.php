@@ -5,6 +5,7 @@ namespace App\Controller\Admin;
 use App\Entity\GiftCard;
 use App\Entity\GiftCardDelivery;
 use App\Entity\GiftCardOperation;
+use App\Entity\Payment;
 use App\Enum\GiftCardRefundResult;
 use App\Enum\GiftCardStatus;
 use App\Repository\GiftCardRepository;
@@ -12,6 +13,7 @@ use App\Repository\PaymentRepository;
 use App\Service\GiftCard\GiftCardDeliveryService;
 use App\Service\GiftCard\GiftCardService;
 use App\Service\GiftCard\Stripe\GiftCardRefundService;
+use App\Service\GiftCard\Stripe\StripeConfiguration;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
@@ -23,18 +25,23 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 #[IsGranted('ROLE_ADMIN')]
 final class GiftCardAdminController extends AbstractController
 {
+    public function __construct(private readonly StripeConfiguration $stripe, private readonly PaymentRepository $payments)
+    {
+    }
+
     #[Route('', name: 'index', methods: ['GET'])]
     public function index(Request $request, GiftCardRepository $repository): Response
     {
         $code = trim($request->query->getString('code'));
         $page = max(1, $request->query->getInt('page', 1));
-        $criteria = $code === '' ? [] : ['code' => $code];
+        $query = $repository->adminQuery($this->stripe->mode, $code);
         $pageSize = 30;
-        $lastPage = max(1, (int) ceil($repository->count($criteria) / $pageSize));
+        $lastPage = max(1, (int) ceil((clone $query)->select('COUNT(card.id)')->getQuery()->getSingleScalarResult() / $pageSize));
         $page = min($page, $lastPage);
 
         return $this->render('admin/gift_card/index.html.twig', [
-            'cards' => $repository->findBy($criteria, ['createdAt' => 'DESC', 'id' => 'DESC'], $pageSize, ($page - 1) * $pageSize),
+            'cards' => $query->orderBy('card.createdAt', 'DESC')->addOrderBy('card.id', 'DESC')
+                ->setFirstResult(($page - 1) * $pageSize)->setMaxResults($pageSize)->getQuery()->getResult(),
             'code' => $code,
             'page' => $page,
             'lastPage' => $lastPage,
@@ -42,11 +49,13 @@ final class GiftCardAdminController extends AbstractController
     }
 
     #[Route('/{id}', name: 'show', requirements: ['id' => '\\d+'], methods: ['GET'])]
-    public function show(GiftCard $card, PaymentRepository $payments, EntityManagerInterface $em): Response
+    public function show(GiftCard $card, EntityManagerInterface $em): Response
     {
+        $payment = $this->visiblePayment($card);
+
         return $this->render('admin/gift_card/show.html.twig', [
             'card' => $card,
-            'payment' => $payments->findOneBy(['giftCard' => $card]),
+            'payment' => $payment,
             'delivery' => $em->find(GiftCardDelivery::class, ['card' => $card->getId()]),
             'history' => $em->getRepository(GiftCardOperation::class)
                 ->findBy(['card' => $card], ['createdAt' => 'DESC', 'id' => 'DESC']),
@@ -54,14 +63,14 @@ final class GiftCardAdminController extends AbstractController
     }
 
     #[Route('/achats', name: 'purchases', methods: ['GET'])]
-    public function purchases(Request $request, PaymentRepository $payments): Response
+    public function purchases(Request $request): Response
     {
         $pageSize = 30;
-        $lastPage = max(1, (int) ceil($payments->countGiftCardPurchases() / $pageSize));
+        $lastPage = max(1, (int) ceil($this->payments->countGiftCardPurchases($this->stripe->mode) / $pageSize));
         $page = min($lastPage, max(1, $request->query->getInt('page', 1)));
 
         return $this->render('admin/gift_card/purchases.html.twig', [
-            'payments' => $payments->listGiftCardPurchases($pageSize, ($page - 1) * $pageSize),
+            'payments' => $this->payments->listGiftCardPurchases($this->stripe->mode, $pageSize, ($page - 1) * $pageSize),
             'page' => $page,
             'lastPage' => $lastPage,
         ]);
@@ -74,6 +83,7 @@ final class GiftCardAdminController extends AbstractController
 
         $status = $giftCards->consume($card, $this->getUser()->getUserIdentifier());
         $message = match ($status) {
+            null => throw $this->createNotFoundException(),
             GiftCardStatus::AVAILABLE => 'La carte cadeau a été utilisée.',
             GiftCardStatus::USED => 'Cette carte cadeau a déjà été utilisée.',
             GiftCardStatus::EXPIRED => 'Cette carte cadeau est expirée.',
@@ -103,7 +113,7 @@ final class GiftCardAdminController extends AbstractController
         $this->checkActionToken($request, 'refund_gift_card_', $card);
         $result = $refunds->request($card, $this->getUser()->getUserIdentifier());
         $message = match ($result) {
-            GiftCardRefundResult::CONFIRMED => 'Stripe a confirmé le remboursement de test.',
+            GiftCardRefundResult::CONFIRMED => 'Stripe a confirmé le remboursement.',
             GiftCardRefundResult::PENDING => 'Le remboursement est en cours de vérification. La carte reste bloquée.',
             GiftCardRefundResult::FAILED => 'Stripe a signalé un remboursement échoué ou annulé.',
             GiftCardRefundResult::USED => 'Le remboursement a été refusé car la carte est déjà utilisée.',
@@ -115,8 +125,19 @@ final class GiftCardAdminController extends AbstractController
         return $this->redirectToRoute('app_admin_gift_card_show', ['id' => $card->getId()], Response::HTTP_SEE_OTHER);
     }
 
+    private function visiblePayment(GiftCard $card): ?Payment
+    {
+        $payment = $this->payments->findOneBy(['giftCard' => $card]);
+        if ($payment !== null && $payment->getStripeMode() !== $this->stripe->mode) {
+            throw $this->createNotFoundException();
+        }
+
+        return $payment;
+    }
+
     private function checkActionToken(Request $request, string $prefix, GiftCard $card): void
     {
+        $this->visiblePayment($card);
         if (!$this->isCsrfTokenValid($prefix.$card->getId(), $request->request->getString('_token'))) {
             throw $this->createAccessDeniedException('Jeton CSRF invalide.');
         }

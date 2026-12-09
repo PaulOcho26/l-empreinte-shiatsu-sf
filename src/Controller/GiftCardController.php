@@ -9,6 +9,7 @@ use App\Form\GiftCardType;
 use App\Repository\PaymentRepository;
 use App\Service\GiftCard\GiftCardService;
 use App\Service\GiftCard\Stripe\GiftCardCheckout;
+use App\Service\GiftCard\Stripe\StripeConfiguration;
 use Stripe\Exception\ApiErrorException;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Form\FormError;
@@ -19,6 +20,10 @@ use Symfony\Component\Routing\Attribute\Route;
 
 final class GiftCardController extends AbstractController
 {
+    public function __construct(private readonly StripeConfiguration $stripe)
+    {
+    }
+
     #[Route('/cartes-cadeaux', name: 'app_gift_card_new', methods: ['GET', 'POST'])]
     public function new(Request $request, GiftCardService $giftCards, GiftCardCheckout $checkout): Response
     {
@@ -48,17 +53,21 @@ final class GiftCardController extends AbstractController
             } catch (\DomainException $exception) {
                 $form->addError(new FormError($exception->getMessage()));
             } catch (ApiErrorException|\LogicException) {
-                $form->addError(new FormError('Le paiement de test est indisponible. Vous pouvez réessayer avec ce formulaire.'));
+                $form->addError(new FormError('Le paiement est indisponible. Vous pouvez réessayer avec ce formulaire.'));
             }
         }
 
-        return $this->render('gift_card/new.html.twig', ['form' => $form]);
+        return $this->render('gift_card/new.html.twig', [
+            'form' => $form,
+            'stripeMode' => $this->stripe->mode,
+            'acceptsNewPurchases' => $this->stripe->acceptsNewPurchases(),
+        ]);
     }
 
     #[Route('/cartes-cadeaux/{key}/retour', name: 'app_gift_card_checkout_return', requirements: ['key' => '[a-f0-9]{32}'], methods: ['GET'])]
     public function checkoutReturn(string $key, Request $request, PaymentRepository $payments): Response
     {
-        $payment = $payments->findOneBy(['giftCardRequestKey' => $key]);
+        $payment = $payments->findOneBy(['giftCardRequestKey' => $key, 'stripeMode' => $this->stripe->mode]);
         if ($payment === null) {
             throw $this->createNotFoundException();
         }
@@ -68,6 +77,7 @@ final class GiftCardController extends AbstractController
         return $this->render('gift_card/checkout_return.html.twig', [
             'key' => $key,
             'status' => $status,
+            'stripeMode' => $this->stripe->mode,
             'canCancel' => $status === GiftCardPaymentStatus::PENDING
                 && $payment->getStripeCheckoutSessionId() !== null
                 && $request->query->get('annulation') === '1',

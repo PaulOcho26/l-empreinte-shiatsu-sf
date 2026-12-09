@@ -19,18 +19,19 @@ final class GiftCardRefundService
         private readonly EntityManagerInterface $entityManager,
         private readonly PaymentRepository $payments,
         private readonly RefundClient $client,
+        private readonly StripeConfiguration $configuration,
     ) {
     }
 
     public function request(GiftCard $card, string $actor): Result
     {
-        $key = $this->payments->findOneBy(['giftCard' => $card])?->getGiftCardRequestKey();
+        $key = $this->payments->findOneBy(['giftCard' => $card, 'stripeMode' => $this->configuration->mode])?->getGiftCardRequestKey();
         if ($key === null) {
             return Result::UNAVAILABLE;
         }
 
         // Commit the reservation before talking to Stripe. A lost response leaves the card blocked.
-        $result = $this->payments->withLockedGiftCardPurchase($key, function (Payment $payment) use ($actor): Result {
+        $result = $this->payments->withLockedGiftCardPurchase($key, $this->configuration->mode, function (Payment $payment) use ($actor): Result {
             $card = $this->lockCard($payment);
             if ($card === null || $payment->getStripePaymentIntentId() === null) {
                 return Result::UNAVAILABLE;
@@ -61,7 +62,7 @@ final class GiftCardRefundService
             return $result ?? Result::UNAVAILABLE;
         }
 
-        return $this->payments->withLockedGiftCardPurchase($key, function (Payment $payment) use ($actor): Result {
+        return $this->payments->withLockedGiftCardPurchase($key, $this->configuration->mode, function (Payment $payment) use ($actor): Result {
             $card = $this->lockCard($payment);
             if ($payment->getGiftCardPaymentStatus() === PaymentStatus::REFUNDED) {
                 return Result::ALREADY_REFUNDED;
@@ -98,21 +99,25 @@ final class GiftCardRefundService
         }) ?? Result::UNAVAILABLE;
     }
 
-    /** Invoked only after the shared Stripe webhook has verified the signature and test environment. */
+    /** Invoked only after the shared Stripe webhook has verified the signature. */
     public function observe(array $event): void
     {
+        if (($event['livemode'] ?? null) !== $this->configuration->mode->isLive()) {
+            throw new \InvalidArgumentException('Événement de remboursement Stripe incompatible avec le mode configuré.');
+        }
+
         $object = $event['data']['object'] ?? [];
         $intent = $object['payment_intent'] ?? null;
         $reference = $object['id'] ?? null;
         if (!is_string($intent) || !is_string($reference) || !preg_match('/\Are_[A-Za-z0-9]+\z/', $reference)) {
             return;
         }
-        $key = $this->payments->findOneBy(['stripePaymentIntentId' => $intent])?->getGiftCardRequestKey();
+        $key = $this->payments->findOneBy(['stripePaymentIntentId' => $intent, 'stripeMode' => $this->configuration->mode])?->getGiftCardRequestKey();
         if ($key === null) {
             return;
         }
 
-        $this->payments->withLockedGiftCardPurchase($key, function (Payment $payment) use ($reference): void {
+        $this->payments->withLockedGiftCardPurchase($key, $this->configuration->mode, function (Payment $payment) use ($reference): void {
             if ($payment->getGiftCardPaymentStatus() !== PaymentStatus::CONFIRMED) {
                 return;
             }
@@ -170,7 +175,8 @@ final class GiftCardRefundService
             && preg_match('/\Are_[A-Za-z0-9]+\z/', $refund['id']) === 1
             && ($refund['payment_intent'] ?? null) === $payment->getStripePaymentIntentId()
             && ($refund['currency'] ?? null) === 'eur'
-            && ($refund['livemode'] ?? false) === false;
+            && $payment->getStripeMode() === $this->configuration->mode
+            && (!array_key_exists('livemode', $refund) || $refund['livemode'] === $this->configuration->mode->isLive());
     }
 
     private function apply(Payment $payment, GiftCard $card, array $refund, ?string $actor): Result

@@ -2,10 +2,12 @@
 
 namespace App\Tests\GiftCard;
 
+use App\Enum\StripeMode;
 use App\Message\DeliverGiftCard;
 use App\Repository\PaymentRepository;
 use App\Service\GiftCard\Stripe\CheckoutClient;
 use App\Service\GiftCard\Stripe\RefundClient;
+use App\Service\GiftCard\Stripe\StripeConfiguration;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
@@ -46,7 +48,7 @@ final class GiftCardPagesTest extends WebTestCase
         $container->set(PaymentRepository::class, $payments);
 
         $payment = GiftCardCheckoutTest::purchase();
-        $payments->method('withLockedGiftCardPurchase')->willReturnCallback(static fn (string $key, callable $fn) => $fn($payment));
+        $payments->method('withLockedGiftCardPurchase')->willReturnCallback(static fn (string $key, StripeMode $mode, callable $fn) => $payment->getStripeMode() === $mode ? $fn($payment) : null);
         $payments->method('findOneBy')->willReturn($payment);
         $stripe = $this->createMockForIntersectionOfInterfaces([CheckoutClient::class, RefundClient::class]);
         $container->set(CheckoutClient::class, $stripe);
@@ -93,6 +95,28 @@ final class GiftCardPagesTest extends WebTestCase
         self::assertResponseStatusCodeSame(422);
         self::assertSelectorTextContains('main', 'Ce formulaire a déjà servi');
         self::assertCount(0, $transport->getSent());
+    }
+
+    public function testServerModeAndSalesFlagCannotBeOverriddenByTheRequest(): void
+    {
+        $client = self::createClient();
+        $client->disableReboot();
+        self::getContainer()->set(StripeConfiguration::class, GiftCardCheckoutTest::configuration(StripeMode::LIVE));
+        $payments = $this->createMock(PaymentRepository::class);
+        $payments->expects(self::never())->method('reserveGiftCardPurchase');
+        $payments->expects(self::once())->method('findOneBy')->with([
+            'giftCardRequestKey' => GiftCardCheckoutTest::KEY,
+            'stripeMode' => StripeMode::LIVE,
+        ])->willReturn(null);
+        self::getContainer()->set(PaymentRepository::class, $payments);
+
+        $client->request('GET', '/cartes-cadeaux?mode=test&enabled=1');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('main', 'temporairement indisponibles');
+        self::assertSelectorNotExists('main form');
+
+        $client->request('GET', '/cartes-cadeaux/'.GiftCardCheckoutTest::KEY.'/retour?mode=test');
+        self::assertResponseStatusCodeSame(404);
     }
 
     public function testWebhookRejectsAnUnauthenticatedPayload(): void

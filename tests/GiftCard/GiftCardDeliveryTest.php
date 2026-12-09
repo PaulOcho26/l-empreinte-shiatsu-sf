@@ -2,6 +2,7 @@
 
 namespace App\Tests\GiftCard;
 
+use App\Enum\StripeMode;
 use App\Entity\GiftCard;
 use App\Entity\GiftCardDelivery;
 use App\Entity\GiftCardOperation;
@@ -150,7 +151,7 @@ final class GiftCardDeliveryTest extends TestCase
         });
         $repository = $this->createStub(PaymentRepository::class);
         $repository->method('findOneBy')->willReturn($payment);
-        $repository->method('withLockedGiftCardPurchase')->willReturnCallback(static fn (string $key, callable $fn) => $fn($payment));
+        $repository->method('withLockedGiftCardPurchase')->willReturnCallback(static fn (string $key, StripeMode $mode, callable $fn) => $payment->getStripeMode() === $mode ? $fn($payment) : null);
         $bus = $this->createMock(MessageBusInterface::class);
         $bus->expects(self::once())->method('dispatch')->willReturnCallback(static function (DeliverGiftCard $message): MessengerEnvelope {
             self::assertSame(GiftCardCheckoutTest::KEY, $message->purchaseKey);
@@ -167,6 +168,7 @@ final class GiftCardDeliveryTest extends TestCase
             $transport,
             'smtp://localhost',
             'cartes-cadeaux@tests.example.test',
+            GiftCardCheckoutTest::configuration(),
         );
 
         self::assertTrue($service->retryFailed($card, 'admin@example.test'));
@@ -174,6 +176,37 @@ final class GiftCardDeliveryTest extends TestCase
         self::assertNotNull($delivery->getRetryQueuedAt());
         self::assertSame('%PDF-existing', $delivery->getPdf());
         self::assertSame('EXISTING-CODE', $card->getCode());
+    }
+
+    public function testForeignDeliveryCannotBeQueuedOrConsumed(): void
+    {
+        [$payment, $card] = $this->confirmedPurchase();
+        (new \ReflectionProperty(Payment::class, 'stripeMode'))->setValue($payment, StripeMode::LIVE);
+        $payments = $this->createMock(PaymentRepository::class);
+        $payments->expects(self::exactly(2))->method('findOneBy')->willReturnCallback(
+            static fn (array $criteria): ?Payment => array_key_exists('stripeMode', $criteria) ? null : $payment,
+        );
+        $payments->expects(self::never())->method('withLockedGiftCardPurchase');
+        $em = $this->createMock(EntityManagerInterface::class);
+        $em->expects(self::never())->method('persist');
+        $bus = $this->createMock(MessageBusInterface::class);
+        $bus->expects(self::never())->method('dispatch');
+        $transport = $this->createMock(TransportInterface::class);
+        $transport->expects(self::never())->method('send');
+        $service = new GiftCardDeliveryService(
+            $em, $payments, $bus, new GiftCardPdf(__DIR__), $transport,
+            'smtp://localhost', 'cartes-cadeaux@tests.example.test', GiftCardCheckoutTest::configuration(),
+        );
+
+        self::assertFalse($service->retryFailed($card, 'admin@example.test'));
+        try {
+            $service->schedule($payment);
+            self::fail('Une livraison étrangère ne doit pas être planifiée.');
+        } catch (\LogicException) {
+        }
+
+        $this->expectException(\RuntimeException::class);
+        $service(new DeliverGiftCard(GiftCardCheckoutTest::KEY));
     }
 
     public function testWorkerDoesNotSendDuringARefund(): void
@@ -226,7 +259,7 @@ final class GiftCardDeliveryTest extends TestCase
         $entityManager->expects(self::never())->method('persist');
         $entityManager->method('find')->willReturn($delivery);
         $payments = $this->createStub(PaymentRepository::class);
-        $payments->method('withLockedGiftCardPurchase')->willReturnCallback(static fn (string $key, callable $fn) => $fn($payment));
+        $payments->method('withLockedGiftCardPurchase')->willReturnCallback(static fn (string $key, StripeMode $mode, callable $fn) => $payment->getStripeMode() === $mode ? $fn($payment) : null);
 
         return new GiftCardDeliveryService(
             $entityManager,
@@ -236,6 +269,7 @@ final class GiftCardDeliveryTest extends TestCase
             $transport,
             $dsn,
             $mailFrom,
+            GiftCardCheckoutTest::configuration(),
         );
     }
 }

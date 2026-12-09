@@ -4,6 +4,7 @@ namespace App\Entity;
 
 use App\Enum\GiftCardPaymentStatus;
 use App\Enum\GiftCardStatus;
+use App\Enum\StripeMode;
 use App\Repository\PaymentRepository;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
@@ -34,6 +35,9 @@ class Payment
 
     #[ORM\Column(length: 32, unique: true, nullable: true)]
     private ?string $giftCardRequestKey = null;
+
+    #[ORM\Column(length: 4, nullable: true, enumType: StripeMode::class, updatable: false)]
+    private ?StripeMode $stripeMode = null;
 
     #[ORM\Column(type: Types::BIGINT, nullable: true)]
     private ?int $expectedAmountCents = null;
@@ -101,6 +105,7 @@ class Payment
     public function setGiftCard(GiftCard $card): void { $this->giftCard = $card; }
 
     public function getGiftCardRequestKey(): ?string { return $this->giftCardRequestKey; }
+    public function getStripeMode(): ?StripeMode { return $this->stripeMode; }
     public function getExpectedAmountCents(): ?int { return $this->expectedAmountCents; }
     public function getGiftCardDetails(): ?array { return $this->giftCardDetails; }
     public function getGiftCard(): ?GiftCard { return $this->giftCard; }

@@ -26,6 +26,7 @@
         <h2 class="mb-3 mt-8 text-2xl font-semibold">Paiement et livraison</h2>
         <dl class="grid gap-4 rounded-lg border border-zen-ink/20 bg-white/70 p-6 sm:grid-cols-2">
             <div><dt class="font-semibold">Paiement</dt><dd>{{ payment ? payment.giftCardPaymentStatus.label : 'Carte historique sans paiement associé' }}</dd></div>
+            {% if payment %}<div><dt class="font-semibold">Mode Stripe</dt><dd>{{ payment.stripeMode.value }}</dd></div>{% endif %}
             <div><dt class="font-semibold">Session Checkout</dt><dd class="break-all">{{ payment.stripeCheckoutSessionId ?? '—' }}</dd></div>
             <div><dt class="font-semibold">PaymentIntent</dt><dd class="break-all">{{ payment.stripePaymentIntentId ?? '—' }}</dd></div>
             <div><dt class="font-semibold">Remboursement Stripe</dt><dd class="break-all">{{ payment.stripeRefundId ?? '—' }}</dd>{% if payment.partialRefundObservedAt ?? false %}<dd>Remboursement partiel externe à vérifier</dd>{% endif %}</div>
@@ -58,7 +59,7 @@
         {% if paymentStatus == 'CONFIRMED' and payment.stripePaymentIntentId and not payment.partialRefundObservedAt and status.value in ['AVAILABLE', 'EXPIRED', 'REFUNDING'] %}
             <form method="post" action="{{ path('app_admin_gift_card_refund', {id: card.id}) }}" class="mt-4">
                 <input type="hidden" name="_token" value="{{ csrf_token('refund_gift_card_' ~ card.id) }}">
-                <button type="submit" class="rounded border px-4 py-2">{{ status.value == 'REFUNDING' ? 'Vérifier ou reprendre le remboursement de test' : 'Rembourser intégralement via Stripe (test)' }}</button>
+                <button type="submit" class="rounded border px-4 py-2">{{ status.value == 'REFUNDING' ? 'Vérifier ou reprendre le remboursement' : 'Rembourser intégralement via Stripe' }}</button>
             </form>
         {% endif %}
 

@@ -3,7 +3,10 @@
 namespace App\Repository;
 
 use App\Entity\GiftCard;
+use App\Entity\Payment;
+use App\Enum\StripeMode;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
+use Doctrine\ORM\QueryBuilder;
 use Doctrine\Persistence\ManagerRegistry;
 
 /**
@@ -16,28 +19,16 @@ class GiftCardRepository extends ServiceEntityRepository
         parent::__construct($registry, GiftCard::class);
     }
 
-//    /**
-//     * @return GiftCard[] Returns an array of GiftCard objects
-//     */
-//    public function findByExampleField($value): array
-//    {
-//        return $this->createQueryBuilder('g')
-//            ->andWhere('g.exampleField = :val')
-//            ->setParameter('val', $value)
-//            ->orderBy('g.id', 'ASC')
-//            ->setMaxResults(10)
-//            ->getQuery()
-//            ->getResult()
-//        ;
-//    }
+    public function adminQuery(StripeMode $mode, string $code): QueryBuilder
+    {
+        $query = $this->createQueryBuilder('card')
+            ->leftJoin(Payment::class, 'payment', 'WITH', 'payment.giftCard = card')
+            ->where('payment.id IS NULL OR payment.stripeMode = :mode')
+            ->setParameter('mode', $mode->value);
+        if ($code !== '') {
+            $query->andWhere('card.code = :code')->setParameter('code', $code);
+        }
 
-//    public function findOneBySomeField($value): ?GiftCard
-//    {
-//        return $this->createQueryBuilder('g')
-//            ->andWhere('g.exampleField = :val')
-//            ->setParameter('val', $value)
-//            ->getQuery()
-//            ->getOneOrNullResult()
-//        ;
-//    }
+        return $query;
+    }
 }

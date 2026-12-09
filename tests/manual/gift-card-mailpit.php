@@ -8,12 +8,14 @@ use App\Entity\Payment;
 use App\Enum\GiftCardDeliveryStatus;
 use App\Enum\GiftCardPaymentStatus;
 use App\Kernel;
+use App\Enum\StripeMode;
 use App\Repository\PaymentRepository;
 use App\Service\GiftCard\GiftCardDeliveryService;
 use App\Service\GiftCard\GiftCardService;
 use App\Service\GiftCard\Stripe\CheckoutClient;
 use App\Service\GiftCard\Stripe\GiftCardCheckout;
-use App\Service\GiftCard\Stripe\StripeTestCheckoutClient;
+use App\Service\GiftCard\Stripe\StripeCheckoutClient;
+use App\Service\GiftCard\Stripe\StripeConfiguration;
 use Symfony\Component\Dotenv\Dotenv;
 
 if (PHP_SAPI !== 'cli' || getenv('APP_ENV') !== 'test' || getenv('TEST_TOKEN') !== 'giftcardmailpit'
@@ -36,6 +38,9 @@ require $root.'/vendor/autoload.php';
 $kernel = new Kernel('test', false);
 $kernel->boot();
 $container = $kernel->getContainer()->get('test.service_container');
+if ($container->get(StripeConfiguration::class)->mode !== StripeMode::TEST) {
+    throw new RuntimeException('Le mode Stripe test est obligatoire pour ce scénario.');
+}
 $em = $container->get('doctrine')->getManager();
 $db = $em->getConnection();
 $host = $db->getParams()['host'] ?? 'localhost';
@@ -109,8 +114,8 @@ $session = [
 ];
 
 $signingSecret = 'whsec_'.bin2hex(random_bytes(32));
-$client = new class($session, new StripeTestCheckoutClient('', $signingSecret)) implements CheckoutClient {
-    public function __construct(private readonly array $session, private readonly StripeTestCheckoutClient $verifier)
+$client = new class($session, new StripeCheckoutClient(new StripeConfiguration('test', '', $signingSecret, ''))) implements CheckoutClient {
+    public function __construct(private readonly array $session, private readonly StripeCheckoutClient $verifier)
     {
     }
 
@@ -142,7 +147,7 @@ $client = new class($session, new StripeTestCheckoutClient('', $signingSecret)) 
     }
 };
 
-$checkout = new GiftCardCheckout($payments, $client, $giftCards, $container->get(GiftCardDeliveryService::class), 'http://localhost:8000');
+$checkout = new GiftCardCheckout($payments, $client, $giftCards, $container->get(GiftCardDeliveryService::class), new StripeConfiguration('test', '', '', 'http://localhost:8000'));
 $checkout->start($key);
 $payload = json_encode([
     'id' => 'evt_mailpit'.$key,

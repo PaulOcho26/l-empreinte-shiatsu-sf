@@ -4,7 +4,7 @@
 
 {% block body %}
     <main class="mx-auto max-w-2xl px-6 py-16 text-zen-ink">
-        <h1 class="mb-3 font-cormorant text-5xl">Suivi du paiement de test</h1>
+        <h1 class="mb-3 font-cormorant text-5xl">Suivi du paiement{{ stripeMode.value == 'test' ? ' de test' : '' }}</h1>
         {% set labels = {
             PENDING: 'En attente de confirmation du paiement.',
             CONFIRMED: 'Paiement confirmé. Votre carte cadeau a été créée.',

@@ -11,6 +11,7 @@ use App\Enum\GiftCardPaymentStatus;
 use App\Enum\GiftCardStatus;
 use App\Message\DeliverGiftCard;
 use App\Repository\PaymentRepository;
+use App\Service\GiftCard\Stripe\StripeConfiguration;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bridge\Twig\Mime\TemplatedEmail;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -32,6 +33,7 @@ final class GiftCardDeliveryService
         private readonly string $mailerDsn,
         #[Autowire('%env(GIFT_CARD_MAIL_FROM)%')]
         private readonly string $mailFrom,
+        private readonly StripeConfiguration $stripe,
     ) {
     }
 
@@ -39,8 +41,7 @@ final class GiftCardDeliveryService
     public function schedule(Payment $payment): void
     {
         $card = $payment->getGiftCard();
-        if ($payment->getGiftCardPaymentStatus() !== GiftCardPaymentStatus::CONFIRMED
-            || $payment->getStripePaymentIntentId() === null || $card === null) {
+        if (!$this->canDeliver($payment)) {
             throw new \LogicException('La livraison exige une carte liée à un paiement confirmé.');
         }
         if ($card->getId() !== null && $this->findDelivery($card) !== null) {
@@ -53,12 +54,12 @@ final class GiftCardDeliveryService
 
     public function retryFailed(GiftCard $card, string $actor): bool
     {
-        $key = $this->payments->findOneBy(['giftCard' => $card])?->getGiftCardRequestKey();
+        $key = $this->payments->findOneBy(['giftCard' => $card, 'stripeMode' => $this->stripe->mode])?->getGiftCardRequestKey();
         if ($key === null) {
             return false;
         }
 
-        return $this->payments->withLockedGiftCardPurchase($key, function (Payment $payment) use ($actor): bool {
+        return $this->payments->withLockedGiftCardPurchase($key, $this->stripe->mode, function (Payment $payment) use ($actor): bool {
             $card = $payment->getGiftCard();
             if (!$this->canDeliver($payment)) {
                 return false;
@@ -89,6 +90,11 @@ final class GiftCardDeliveryService
     #[AsMessageHandler]
     public function __invoke(DeliverGiftCard $message): void
     {
+        $payment = $this->payments->findOneBy(['giftCardRequestKey' => $message->purchaseKey]);
+        if ($payment !== null && $payment->getStripeMode() !== $this->stripe->mode) {
+            throw new \RuntimeException('La livraison appartient à un achat de l’autre mode Stripe.');
+        }
+
         // Each phase commits independently so an SMTP retry always reuses the saved PDF.
         $this->process($message, function (GiftCard $card, GiftCardDelivery $delivery): ?\Throwable {
             if ($delivery->getGenerationStatus() === DeliveryStatus::COMPLETED) {
@@ -128,7 +134,7 @@ final class GiftCardDeliveryService
 
     private function process(DeliverGiftCard $message, callable $phase): void
     {
-        $failure = $this->payments->withLockedGiftCardPurchase($message->purchaseKey, function (Payment $payment) use ($phase): ?\Throwable {
+        $failure = $this->payments->withLockedGiftCardPurchase($message->purchaseKey, $this->stripe->mode, function (Payment $payment) use ($phase): ?\Throwable {
             $card = $payment->getGiftCard();
             if (!$this->canDeliver($payment)) {
                 return null;
@@ -163,7 +169,8 @@ final class GiftCardDeliveryService
 
     private function canDeliver(Payment $payment): bool
     {
-        return $payment->getGiftCardPaymentStatus() === GiftCardPaymentStatus::CONFIRMED
+        return $payment->getStripeMode() === $this->stripe->mode
+            && $payment->getGiftCardPaymentStatus() === GiftCardPaymentStatus::CONFIRMED
             && $payment->getStripePaymentIntentId() !== null
             && $payment->getGiftCard() !== null;
     }

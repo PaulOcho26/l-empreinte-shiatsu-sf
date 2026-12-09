@@ -7,7 +7,6 @@ use App\Enum\GiftCardPaymentStatus as Status;
 use App\Repository\PaymentRepository;
 use App\Service\GiftCard\GiftCardService;
 use App\Service\GiftCard\GiftCardDeliveryService;
-use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
 final class GiftCardCheckout
 {
@@ -23,21 +22,39 @@ final class GiftCardCheckout
         private readonly CheckoutClient $client,
         private readonly GiftCardService $giftCards,
         private readonly GiftCardDeliveryService $delivery,
-        #[Autowire('%env(STRIPE_TEST_RETURN_BASE_URL)%')]
-        private readonly string $baseUrl,
+        private readonly StripeConfiguration $configuration,
         private readonly ?GiftCardRefundService $refunds = null,
     ) {
     }
 
     public function start(string $key): ?string
     {
-        $this->payments->withLockedGiftCardPurchase($key, static function (Payment $payment): void {
-            if ($payment->getGiftCardPaymentStatus() === Status::PENDING) {
-                $payment->markCheckoutStarted(new \DateTimeImmutable());
+        $canStart = $this->payments->withLockedGiftCardPurchase($key, $this->configuration->mode, function (Payment $payment): bool {
+            if ($payment->getGiftCardPaymentStatus() !== Status::PENDING || $payment->getStripeCheckoutSessionId() !== null) {
+                return true;
             }
-        });
 
-        return $this->payments->withLockedGiftCardPurchase($key, function (Payment $payment) use ($key): ?string {
+            $newAttempt = $payment->getCheckoutStartedAt() === null;
+            if ($newAttempt && !$this->configuration->acceptsNewPurchases()) {
+                return false;
+            }
+            if ($this->configuration->mode->isLive()) {
+                $this->configuration->apiKey();
+                $this->configuration->webhookSecret();
+            }
+            $this->configuration->returnBaseUrl();
+            $payment->markCheckoutStarted(new \DateTimeImmutable());
+
+            return true;
+        });
+        if ($canStart === false) {
+            throw new \DomainException('Les nouveaux achats de cartes cadeaux sont temporairement indisponibles.');
+        }
+        if ($canStart === null) {
+            return null;
+        }
+
+        return $this->payments->withLockedGiftCardPurchase($key, $this->configuration->mode, function (Payment $payment) use ($key): ?string {
             if ($payment->getGiftCardPaymentStatus() !== Status::PENDING) {
                 return null;
             }
@@ -54,12 +71,8 @@ final class GiftCardCheckout
                 throw new \DomainException('La création du paiement ne peut plus être reprise.');
             }
 
-            $base = rtrim($this->baseUrl, '/');
-            if (!preg_match('#\\A(?:https://[a-zA-Z0-9.-]+|http://(?:localhost|127\\.0\\.0\\.1))(?::[0-9]+)?\\z#', $base)) {
-                throw new \LogicException('L’URL de retour Stripe de test est invalide.');
-            }
-            $returnUrl = $base . '/cartes-cadeaux/' . $key . '/retour';
-            $session = $this->client->create([
+            $returnUrl = $this->configuration->returnBaseUrl() . '/cartes-cadeaux/' . $key . '/retour';
+            $parameters = [
                 'mode' => 'payment',
                 'allowed_payment_method_types' => ['card'],
                 'client_reference_id' => (string) $payment->getId(),
@@ -78,7 +91,11 @@ final class GiftCardCheckout
                 ],
                 'success_url' => $returnUrl,
                 'cancel_url' => $returnUrl . '?annulation=1',
-            ], 'gift-card-checkout-test-' . $key);
+            ];
+            if ($this->configuration->mode->isLive()) {
+                $parameters['adaptive_pricing'] = ['enabled' => false];
+            }
+            $session = $this->client->create($parameters, 'gift-card-checkout-' . $this->configuration->mode->value . '-' . $key);
             $this->checkSession($session, $payment);
             $payment->setStripeCheckoutSessionId($session['id']);
 
@@ -88,7 +105,7 @@ final class GiftCardCheckout
 
     public function cancel(string $key): void
     {
-        $this->payments->withLockedGiftCardPurchase($key, function (Payment $payment): void {
+        $this->payments->withLockedGiftCardPurchase($key, $this->configuration->mode, function (Payment $payment): void {
             $sessionId = $payment->getStripeCheckoutSessionId();
             if ($payment->getGiftCardPaymentStatus() !== Status::PENDING || $sessionId === null) {
                 return;
@@ -111,8 +128,8 @@ final class GiftCardCheckout
     public function receive(string $payload, string $signature): void
     {
         $event = $this->client->verifyEvent($payload, $signature);
-        if (($event['livemode'] ?? null) !== false) {
-            throw new \InvalidArgumentException('Événement Stripe hors environnement de test.');
+        if (($event['livemode'] ?? null) !== $this->configuration->mode->isLive()) {
+            throw new \InvalidArgumentException('Événement Stripe incompatible avec le mode configuré.');
         }
 
         $type = $event['type'] ?? null;
@@ -133,12 +150,12 @@ final class GiftCardCheckout
         $sessionId = $object['id'] ?? null;
         if (
             !is_string($key) || !preg_match('/\A[a-f0-9]{32}\z/', $key)
-            || !self::isTestSessionId($sessionId) || ($object['livemode'] ?? null) !== false
+            || !$this->configuration->mode->matchesSessionId($sessionId) || ($object['livemode'] ?? null) !== $this->configuration->mode->isLive()
         ) {
-            throw new \InvalidArgumentException('Références Checkout de test invalides.');
+            throw new \InvalidArgumentException('Références Checkout invalides pour ce mode.');
         }
 
-        $this->payments->withLockedGiftCardPurchase($key, function (Payment $payment) use ($type, $object, $sessionId): void {
+        $this->payments->withLockedGiftCardPurchase($key, $this->configuration->mode, function (Payment $payment) use ($type, $object, $sessionId): void {
             $this->checkSession($object, $payment);
             if ($payment->getCheckoutStartedAt() === null) {
                 throw new \InvalidArgumentException('Aucune tentative Checkout enregistrée pour cet achat.');
@@ -168,7 +185,7 @@ final class GiftCardCheckout
                     !is_string($intentId) || !preg_match('/\Api_[A-Za-z0-9]+\z/', $intentId)
                     || ($session['status'] ?? null) !== 'complete'
                     || ($intent['status'] ?? null) !== 'succeeded'
-                    || ($intent['livemode'] ?? null) !== false
+                    || ($intent['livemode'] ?? null) !== $this->configuration->mode->isLive()
                     || ($intent['currency'] ?? null) !== 'eur'
                     || ($intent['amount_received'] ?? null) !== $payment->getExpectedAmountCents()
                     || ($intent['metadata']['gift_card_purchase'] ?? null) !== $payment->getGiftCardRequestKey()
@@ -200,8 +217,9 @@ final class GiftCardCheckout
     private function checkSession(array $session, Payment $payment): void
     {
         if (
-            !self::isTestSessionId($session['id'] ?? null)
-            || ($session['livemode'] ?? null) !== false
+            $payment->getStripeMode() !== $this->configuration->mode
+            || !$this->configuration->mode->matchesSessionId($session['id'] ?? null)
+            || ($session['livemode'] ?? null) !== $this->configuration->mode->isLive()
             || ($session['mode'] ?? null) !== 'payment'
             || ($session['currency'] ?? null) !== 'eur'
             || ($session['amount_total'] ?? null) !== $payment->getExpectedAmountCents()
@@ -211,11 +229,6 @@ final class GiftCardCheckout
         ) {
             throw new \InvalidArgumentException('Session Stripe différente de l’achat attendu.');
         }
-    }
-
-    private static function isTestSessionId(mixed $id): bool
-    {
-        return is_string($id) && preg_match('/\Acs_test_[A-Za-z0-9]+\z/', $id) === 1;
     }
 
     private function checkoutUrl(array $session): ?string

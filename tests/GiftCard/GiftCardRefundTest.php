@@ -2,6 +2,7 @@
 
 namespace App\Tests\GiftCard;
 
+use App\Enum\StripeMode;
 use App\Entity\GiftCard;
 use App\Entity\GiftCardOperation;
 use App\Entity\Payment;
@@ -11,6 +12,7 @@ use App\Enum\GiftCardStatus as CardStatus;
 use App\Repository\PaymentRepository;
 use App\Service\GiftCard\Stripe\GiftCardRefundService;
 use App\Service\GiftCard\Stripe\RefundClient;
+use App\Service\GiftCard\Stripe\StripeConfiguration;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\TestCase;
@@ -100,8 +102,8 @@ final class GiftCardRefundTest extends TestCase
         $operations = [];
         $service = $this->service($payment, $stripe, $operations);
 
-        $service->observe(['data' => ['object' => $refund]]);
-        $service->observe(['data' => ['object' => $refund]]);
+        $service->observe(['livemode' => false, 'data' => ['object' => $refund]]);
+        $service->observe(['livemode' => false, 'data' => ['object' => $refund]]);
 
         self::assertSame(CardStatus::USED, $payment->getGiftCard()->getStatus());
         self::assertSame(PaymentStatus::REFUNDED, $payment->getGiftCardPaymentStatus());
@@ -134,8 +136,8 @@ final class GiftCardRefundTest extends TestCase
         $operations = [];
         $service = $this->service($payment, $stripe, $operations);
 
-        $service->observe(['data' => ['object' => $refund]]);
-        $service->observe(['data' => ['object' => $refund]]);
+        $service->observe(['livemode' => false, 'data' => ['object' => $refund]]);
+        $service->observe(['livemode' => false, 'data' => ['object' => $refund]]);
 
         self::assertNotNull($payment->getPartialRefundObservedAt());
         self::assertSame(CardStatus::REFUNDING, $payment->getGiftCard()->getStatus());
@@ -143,9 +145,35 @@ final class GiftCardRefundTest extends TestCase
         self::assertCount(1, $operations);
     }
 
-    private function payment(CardStatus $state = CardStatus::AVAILABLE): Payment
+    public function testLiveRefundWithSalesClosedAcceptsARefundObjectWithoutLivemode(): void
     {
-        $payment = GiftCardCheckoutTest::purchase(true);
+        $payment = $this->payment(mode: StripeMode::LIVE);
+        $stripe = $this->createMock(RefundClient::class);
+        $stripe->expects(self::once())->method('createRefund')->willReturnCallback(fn () => $this->refund($payment, 'succeeded'));
+        $operations = [];
+        $service = $this->service($payment, $stripe, $operations, GiftCardCheckoutTest::configuration(StripeMode::LIVE));
+
+        self::assertSame(Result::CONFIRMED, $service->request($payment->getGiftCard(), 'admin@example.test'));
+    }
+
+    public function testLiveRefundRejectsForeignPurchaseAndForeignEvent(): void
+    {
+        $payment = $this->payment();
+        $stripe = $this->createMock(RefundClient::class);
+        $stripe->expects(self::never())->method('createRefund');
+        $stripe->expects(self::never())->method('retrieveRefund');
+        $operations = [];
+        $service = $this->service($payment, $stripe, $operations, GiftCardCheckoutTest::configuration(StripeMode::LIVE));
+
+        self::assertSame(Result::UNAVAILABLE, $service->request($payment->getGiftCard(), 'admin@example.test'));
+        self::assertSame(CardStatus::AVAILABLE, $payment->getGiftCard()->getStatus());
+        $this->expectException(\InvalidArgumentException::class);
+        $service->observe(['livemode' => false, 'data' => ['object' => $this->refund($payment, 'succeeded')]]);
+    }
+
+    private function payment(CardStatus $state = CardStatus::AVAILABLE, StripeMode $mode = StripeMode::TEST): Payment
+    {
+        $payment = GiftCardCheckoutTest::purchase(true, $mode);
         $payment->setStatus(PaymentStatus::CONFIRMED->value);
         $payment->setStripePaymentIntentId('pi_testRefund');
         $card = new GiftCard();
@@ -167,17 +195,19 @@ final class GiftCardRefundTest extends TestCase
         ];
     }
 
-    private function service(Payment $payment, RefundClient $stripe, array &$operations): GiftCardRefundService
+    private function service(Payment $payment, RefundClient $stripe, array &$operations, ?StripeConfiguration $configuration = null): GiftCardRefundService
     {
         $em = $this->createMock(EntityManagerInterface::class);
-        $em->expects(self::atLeastOnce())->method('refresh')->with($payment->getGiftCard(), LockMode::PESSIMISTIC_WRITE);
+        $configuration ??= GiftCardCheckoutTest::configuration();
+        $em->expects($configuration->mode === $payment->getStripeMode() ? self::atLeastOnce() : self::never())
+            ->method('refresh')->with($payment->getGiftCard(), LockMode::PESSIMISTIC_WRITE);
         $em->method('persist')->willReturnCallback(static function (GiftCardOperation $operation) use (&$operations): void {
             $operations[] = $operation;
         });
         $payments = $this->createStub(PaymentRepository::class);
-        $payments->method('findOneBy')->willReturn($payment);
-        $payments->method('withLockedGiftCardPurchase')->willReturnCallback(static fn (string $key, callable $fn) => $fn($payment));
+        $payments->method('findOneBy')->willReturnCallback(static fn (array $criteria) => $criteria['stripeMode'] === $payment->getStripeMode() ? $payment : null);
+        $payments->method('withLockedGiftCardPurchase')->willReturnCallback(static fn (string $key, StripeMode $mode, callable $fn) => $payment->getStripeMode() === $mode ? $fn($payment) : null);
 
-        return new GiftCardRefundService($em, $payments, $stripe);
+        return new GiftCardRefundService($em, $payments, $stripe, $configuration);
     }
 }

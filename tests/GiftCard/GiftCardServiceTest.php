@@ -2,6 +2,7 @@
 
 namespace App\Tests\GiftCard;
 
+use App\Enum\StripeMode;
 use App\Entity\GiftCard;
 use App\Enum\GiftCardStatus;
 use App\Repository\PaymentRepository;
@@ -35,6 +36,8 @@ final class GiftCardServiceTest extends TestCase
                 'recipientName' => 'Éléonore & Louis',
                 'message' => 'Un moment pour vous deux.',
             ],
+            StripeMode::TEST,
+            true,
         )->willReturn(true);
 
         $this->service($entityManager, $payments)->registerPendingPurchase($draft, self::REQUEST_KEY);
@@ -121,6 +124,22 @@ final class GiftCardServiceTest extends TestCase
         yield 'already expired' => [GiftCardStatus::EXPIRED, true, GiftCardStatus::EXPIRED, GiftCardStatus::EXPIRED];
     }
 
+    public function testCannotUseACardFromTheOtherMode(): void
+    {
+        $card = $this->newCard('85.50');
+        $card->setStatus(GiftCardStatus::AVAILABLE);
+        $payment = GiftCardCheckoutTest::purchase(true, StripeMode::LIVE);
+        $payment->setGiftCard($card);
+        $payments = $this->createMock(PaymentRepository::class);
+        $payments->expects(self::once())->method('findOneBy')->with(['giftCard' => $card])->willReturn($payment);
+        $em = $this->createMock(EntityManagerInterface::class);
+        $em->method('wrapInTransaction')->willReturnCallback(static fn (callable $transaction) => $transaction());
+        $em->expects(self::never())->method('persist');
+
+        self::assertNull($this->service($em, $payments)->consume($card));
+        self::assertSame(GiftCardStatus::AVAILABLE, $card->getStatus());
+    }
+
     private function newCard(string $amount): GiftCard
     {
         $card = (new GiftCard())->setAmount($amount)->setRecipientName('Éléonore & Louis');
@@ -139,6 +158,7 @@ final class GiftCardServiceTest extends TestCase
             $payments,
             50,
             100_000,
+            GiftCardCheckoutTest::configuration(),
         );
     }
 }

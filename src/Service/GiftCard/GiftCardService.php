@@ -8,6 +8,7 @@ use App\Entity\Payment;
 use App\Enum\GiftCardPaymentStatus;
 use App\Enum\GiftCardStatus;
 use App\Repository\PaymentRepository;
+use App\Service\GiftCard\Stripe\StripeConfiguration;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -24,6 +25,7 @@ final class GiftCardService
         private readonly int $minimumCents,
         #[Autowire('%env(int:GIFT_CARD_MAX_AMOUNT_CENTS)%')]
         private readonly int $maximumCents,
+        private readonly StripeConfiguration $stripe,
         #[Autowire('%env(int:GIFT_CARD_VALIDITY_DAYS)%')]
         private readonly int $validityDays = 365,
     ) {
@@ -57,6 +59,7 @@ final class GiftCardService
             ));
         }
 
+        $acceptsNewPurchases = $this->stripe->acceptsNewPurchases();
         if (!$this->payments->reserveGiftCardPurchase(
             $requestKey,
             $cents,
@@ -68,7 +71,13 @@ final class GiftCardService
                 'recipientName' => $draft->getRecipientName(),
                 'message' => $draft->getMessage(),
             ],
+            $this->stripe->mode,
+            $acceptsNewPurchases,
         )) {
+            if (!$acceptsNewPurchases) {
+                throw new \DomainException('Les nouveaux achats de cartes cadeaux sont temporairement indisponibles.');
+            }
+
             throw new \DomainException('Ce formulaire a déjà servi pour un autre achat. Rechargez la page.');
         }
     }
@@ -81,7 +90,8 @@ final class GiftCardService
     /** Call inside the transaction that locks the payment and records its confirmation. */
     public function issueForConfirmedPayment(Payment $payment): void
     {
-        if ($payment->getGiftCardPaymentStatus() !== GiftCardPaymentStatus::CONFIRMED
+        if ($payment->getStripeMode() !== $this->stripe->mode
+            || $payment->getGiftCardPaymentStatus() !== GiftCardPaymentStatus::CONFIRMED
             || $payment->getStripePaymentIntentId() === null) {
             throw new \LogicException('L’émission exige un paiement confirmé.');
         }
@@ -108,10 +118,15 @@ final class GiftCardService
     }
 
     /** Returns the status observed under lock before any transition. */
-    public function consume(GiftCard $card, ?string $actor = null): GiftCardStatus
+    public function consume(GiftCard $card, ?string $actor = null): ?GiftCardStatus
     {
-        return $this->entityManager->wrapInTransaction(function () use ($card, $actor): GiftCardStatus {
+        return $this->entityManager->wrapInTransaction(function () use ($card, $actor): ?GiftCardStatus {
             $this->entityManager->refresh($card, LockMode::PESSIMISTIC_WRITE);
+            $payment = $this->payments->findOneBy(['giftCard' => $card]);
+            if ($payment !== null && $payment->getStripeMode() !== $this->stripe->mode) {
+                return null;
+            }
+
             $status = $card->getEffectiveStatus();
 
             if ($status === GiftCardStatus::AVAILABLE) {

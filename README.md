@@ -46,8 +46,7 @@ pas à changer le mot de passe du rôle PostgreSQL.
 - DATABASE_URL
 - MAILER_DSN
 - GIFT_CARD_MAIL_FROM (surcharge facultative pour les cartes cadeaux)
-- STRIPE_TEST_SECRET_KEY
-- STRIPE_TEST_WEBHOOK_SECRET
+- Les variables Stripe décrites dans [Paiements des cartes cadeaux](#paiements-des-cartes-cadeaux)
 
 La connexion PostgreSQL hors Docker est distincte de celle
 utilisée dans Docker.
@@ -231,6 +230,63 @@ et les intervalles nécessaires entre les rendez-vous.
 Les règles précises de disponibilité et leurs tests doivent
 être vérifiés avant la mise en production.
 
+### Paiements des cartes cadeaux
+
+Chaque instance choisit un seul mode Stripe côté serveur, indépendamment de
+`APP_ENV`. L’origine de retour et les secrets se règlent pour PHP web et PHP CLI.
+
+| Variable | Valeur attendue |
+| --- | --- |
+| `STRIPE_MODE` | `test` par défaut, ou `live` explicitement. |
+| `STRIPE_SECRET_KEY` | Clé serveur du même mode. Préférer une clé à permissions restreintes. |
+| `STRIPE_WEBHOOK_SECRET` | Secret de signature de la destination Stripe de cette instance. |
+| `STRIPE_RETURN_BASE_URL` | Origine canonique HTTPS, sans chemin ni requête. HTTP est accepté sur localhost en mode test. |
+| `STRIPE_LIVE_PURCHASES_ENABLED` | `0` par défaut. `1` ouvre les nouveaux achats en mode réel. |
+
+En mode `test`, une variable Stripe vide peut reprendre sa valeur
+`STRIPE_TEST_*` historique. En mode `live`, les variables historiques sont
+ignorées. Les secrets Stripe doivent rester hors Git. Les valeurs d’API et de
+signature sont vérifiées avant leur utilisation. Le préfixe du secret de
+signature ne distingue pas les modes. Utiliser une destination et un secret
+différents pour chaque instance.
+
+Le mode est fixé lors de la réservation et protégé contre les mises à jour
+dans PostgreSQL. La migration `Version20261209100000` classe les achats
+Stripe historiques en `test`, avec leurs références, livraisons et
+remboursements intacts. Les paiements hors cartes cadeaux gardent un mode nul.
+Les anciennes cartes sans paiement associé restent utilisables. Leur
+provenance dépend de la base de l’instance.
+
+Séparer les domaines, bases, files Doctrine, processus Cron et transports
+e-mail entre test et réel. Avant un changement de mode sur une base
+historiquement utilisée pour le test, terminer les sessions, livraisons et
+remboursements de test, ou organiser leur traitement sur l’instance de test.
+Arrêter les anciens processus web et Cron pendant la migration, puis les
+relancer avec le nouveau code et la même configuration Stripe. La migration
+n’a pas de retour arrière automatique. Une ancienne version applicative ne
+pourrait plus réserver un achat sur le nouveau schéma.
+
+Avec les ventes réelles fermées, les tentatives déjà démarrées restent
+rejouables avec la même clé d’idempotence. Les sessions existantes, retours,
+annulations, webhooks, remboursements et livraisons continuent sur une
+instance configurée en `live`. Pour suspendre les ventes, régler
+`STRIPE_LIVE_PURCHASES_ENABLED=0` en conservant le mode et les clés réels.
+
+Le SDK Stripe PHP 23.1.0 utilise l’API `2026-11-18.endive`. Le parcours
+utilise `allowed_payment_method_types=['card']`. Adaptive Pricing est
+explicitement désactivé sur les nouvelles sessions réelles pour conserver le
+montant attendu en EUR. La destination doit envoyer des événements au
+format snapshot à `POST /webhooks/stripe/cartes-cadeaux`, avec les événements
+de session Checkout `completed`, `async_payment_succeeded`,
+`async_payment_failed`, `expired` et les événements `refund.created`,
+`refund.updated`, `refund.failed`. Vérifier la réception depuis Stripe
+Workbench après réglage du filtre IP PlanetHoster.
+
+Laisser les ventes réelles fermées jusqu’à la recette de l’hébergement et
+aux prochains lots sur les remboursements hors ordre et la prise en charge
+durable des webhooks. Les tests de mode réel utilisent uniquement des
+doubles et des données fictives.
+
 ## 10. Tests automatisés
 
 Les tests utilisent une base PostgreSQL distincte :
@@ -246,13 +302,19 @@ l’échec SMTP. La commande ci-dessous désactive le transport réel.
 ```bash
 docker compose exec -T \
   -e APP_ENV=test \
+  -e STRIPE_MODE=test \
+  -e STRIPE_LIVE_PURCHASES_ENABLED=0 \
+  -e STRIPE_SECRET_KEY= \
+  -e STRIPE_WEBHOOK_SECRET= \
   -e STRIPE_TEST_SECRET_KEY= \
+  -e STRIPE_TEST_WEBHOOK_SECRET= \
   -e MAILER_DSN=null://null \
   php php bin/phpunit
 ```
 
-Pour cibler les tests cartes cadeaux, ajouter `tests/GiftCard`
-à la commande PHPUnit.
+Pour cibler les tests cartes cadeaux et la séparation PostgreSQL, ajouter
+`tests/GiftCard tests/Repository/GiftCardPaymentModeTest.php` à la commande PHPUnit.
+La base de tests doit avoir les migrations appliquées.
 
 Un test manuel de livraison est également disponible dans :
 

@@ -2,6 +2,8 @@
 
 namespace App\Tests\GiftCard;
 
+use App\Service\GiftCard\Stripe\StripeConfiguration;
+use App\Enum\StripeMode;
 use App\Entity\GiftCard;
 use App\Entity\GiftCardDelivery;
 use App\Entity\Payment;
@@ -196,11 +198,120 @@ final class GiftCardCheckoutTest extends TestCase
         self::assertNull($payment->getGiftCard());
     }
 
-    public static function purchase(bool $withSession = false): Payment
+    public function testClosedLiveSalesRejectANewAttemptButAllowAnExistingAttemptToResume(): void
+    {
+        $payment = self::purchase(mode: StripeMode::LIVE);
+        $stripe = $this->createMock(CheckoutClient::class);
+        $session = self::session('open', 'unpaid', StripeMode::LIVE);
+        $stripe->expects(self::once())->method('create')
+            ->with(self::callback(static function (array $parameters): bool {
+                self::assertSame(['card'], $parameters['allowed_payment_method_types']);
+                self::assertArrayNotHasKey('payment_method_types', $parameters);
+                self::assertSame(['enabled' => false], $parameters['adaptive_pricing']);
+                self::assertSame('https://cartes.example.test/cartes-cadeaux/'.self::KEY.'/retour', $parameters['success_url']);
+
+                return true;
+            }), 'gift-card-checkout-live-'.self::KEY)->willReturn($session);
+        $service = $this->checkout($payment, $stripe, $this->neverPersist(), configuration: self::configuration(StripeMode::LIVE));
+
+        try {
+            $service->start(self::KEY);
+            self::fail('Les nouveaux achats réels doivent être désactivés.');
+        } catch (\DomainException) {
+            self::assertNull($payment->getCheckoutStartedAt());
+        }
+
+        $payment->markCheckoutStarted(new \DateTimeImmutable());
+        self::assertSame($session['url'], $service->start(self::KEY));
+        self::assertSame($session['id'], $payment->getStripeCheckoutSessionId());
+    }
+
+    public function testOpeningLiveSalesWithoutAWebhookSecretCannotStartAnAttempt(): void
+    {
+        $payment = self::purchase(mode: StripeMode::LIVE);
+        $stripe = $this->createMock(CheckoutClient::class);
+        $stripe->expects(self::never())->method('create');
+        $configuration = new StripeConfiguration('live', 'rk_live_fixture', '', 'https://cartes.example.test', '1');
+
+        try {
+            $this->checkout($payment, $stripe, $this->neverPersist(), configuration: $configuration)->start(self::KEY);
+            self::fail('Le secret de signature est requis avant de démarrer un achat réel.');
+        } catch (\LogicException $exception) {
+            self::assertStringContainsString('secret du webhook', $exception->getMessage());
+        }
+
+        self::assertNull($payment->getCheckoutStartedAt());
+    }
+
+    public function testLiveSessionCanBeCancelledAfterSalesClose(): void
+    {
+        $payment = self::purchase(true, StripeMode::LIVE);
+        $open = self::session('open', 'unpaid', StripeMode::LIVE);
+        $expired = self::session('expired', 'unpaid', StripeMode::LIVE);
+        $stripe = $this->createMock(CheckoutClient::class);
+        $stripe->expects(self::once())->method('retrieve')->with($open['id'])->willReturn($open);
+        $stripe->expects(self::once())->method('expire')->with($open['id'])->willReturn($expired);
+
+        $this->checkout($payment, $stripe, $this->neverPersist(), configuration: self::configuration(StripeMode::LIVE))
+            ->cancel(self::KEY);
+
+        self::assertSame(Status::CANCELLED, $payment->getGiftCardPaymentStatus());
+    }
+
+    public function testCheckoutAndCancellationCannotReachAnExistingPurchaseOfTheOtherMode(): void
+    {
+        $payment = self::purchase(true, StripeMode::LIVE);
+        $stripe = $this->createMock(CheckoutClient::class);
+        $stripe->expects(self::never())->method('create');
+        $stripe->expects(self::never())->method('retrieve');
+        $stripe->expects(self::never())->method('expire');
+        $stripe->method('verifyEvent')->willReturn(self::event('checkout.session.completed', self::session('complete', 'paid')));
+        $service = $this->checkout($payment, $stripe, $this->neverPersist());
+
+        self::assertNull($service->start(self::KEY));
+        $service->cancel(self::KEY);
+        $service->receive('payload', 'signature');
+        self::assertSame(Status::PENDING, $payment->getGiftCardPaymentStatus());
+    }
+
+    public function testLiveWebhookConfirmsExistingPurchaseWithSalesClosed(): void
+    {
+        $payment = self::purchase(true, StripeMode::LIVE);
+        $session = self::session('complete', 'paid', StripeMode::LIVE);
+        $stripe = $this->createMock(CheckoutClient::class);
+        $stripe->method('verifyEvent')->willReturn(self::event('checkout.session.completed', $session));
+        $stripe->expects(self::once())->method('retrieve')->with($session['id'])->willReturn($session);
+        $em = $this->createMock(EntityManagerInterface::class);
+        $em->expects(self::exactly(2))->method('persist');
+        $bus = $this->createMock(MessageBusInterface::class);
+        $bus->expects(self::once())->method('dispatch')->willReturnCallback(static fn (DeliverGiftCard $message) => new Envelope($message));
+
+        $this->checkout($payment, $stripe, $em, $bus, self::configuration(StripeMode::LIVE))->receive('payload', 'signature');
+
+        self::assertSame(Status::CONFIRMED, $payment->getGiftCardPaymentStatus());
+        self::assertNotNull($payment->getGiftCard());
+    }
+
+    public function testLivePaymentIntentOfTheWrongModeCannotIssueACard(): void
+    {
+        $payment = self::purchase(true, StripeMode::LIVE);
+        $session = self::session('complete', 'paid', StripeMode::LIVE);
+        $stripe = $this->createStub(CheckoutClient::class);
+        $stripe->method('verifyEvent')->willReturn(self::event('checkout.session.completed', $session));
+        $session['payment_intent']['livemode'] = false;
+        $stripe->method('retrieve')->willReturn($session);
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->checkout($payment, $stripe, $this->neverPersist(), configuration: self::configuration(StripeMode::LIVE))
+            ->receive('payload', 'signature');
+    }
+
+    public static function purchase(bool $withSession = false, StripeMode $mode = StripeMode::TEST): Payment
     {
         $payment = (new Payment())->setAmount('85.50')->setStatus(Status::PENDING->value);
         foreach ([
             'id' => 42,
+            'stripeMode' => $mode,
             'giftCardRequestKey' => self::KEY,
             'expectedAmountCents' => 8550,
             'giftCardDetails' => [
@@ -214,18 +325,18 @@ final class GiftCardCheckoutTest extends TestCase
         }
         if ($withSession) {
             $payment->markCheckoutStarted(new \DateTimeImmutable());
-            $payment->setStripeCheckoutSessionId(self::SESSION);
+            $payment->setStripeCheckoutSessionId(str_replace('cs_test_', 'cs_'.$mode->value.'_', self::SESSION));
         }
 
         return $payment;
     }
 
-    public static function session(string $status, string $paymentStatus): array
+    public static function session(string $status, string $paymentStatus, StripeMode $mode = StripeMode::TEST): array
     {
         return [
-            'id' => self::SESSION,
-            'url' => self::URL,
-            'livemode' => false,
+            'id' => str_replace('cs_test_', 'cs_'.$mode->value.'_', self::SESSION),
+            'url' => str_replace('cs_test_', 'cs_'.$mode->value.'_', self::URL),
+            'livemode' => $mode->isLive(),
             'currency' => 'eur',
             'mode' => 'payment',
             'amount_total' => 8550,
@@ -236,7 +347,7 @@ final class GiftCardCheckoutTest extends TestCase
             'payment_intent' => [
                 'id' => 'pi_sample',
                 'status' => 'succeeded',
-                'livemode' => false,
+                'livemode' => $mode->isLive(),
                 'currency' => 'eur',
                 'amount_received' => 8550,
                 'metadata' => ['gift_card_purchase' => self::KEY],
@@ -246,14 +357,15 @@ final class GiftCardCheckoutTest extends TestCase
 
     private static function event(string $type, array $session): array
     {
-        return ['livemode' => false, 'type' => $type, 'data' => ['object' => $session]];
+        return ['livemode' => $session['livemode'], 'type' => $type, 'data' => ['object' => $session]];
     }
 
-    private function checkout(Payment $payment, CheckoutClient $stripe, EntityManagerInterface $entityManager, ?MessageBusInterface $bus = null): GiftCardCheckout
+    private function checkout(Payment $payment, CheckoutClient $stripe, EntityManagerInterface $entityManager, ?MessageBusInterface $bus = null, ?StripeConfiguration $configuration = null): GiftCardCheckout
     {
         $repository = $this->createStub(PaymentRepository::class);
-        $repository->method('withLockedGiftCardPurchase')->willReturnCallback(static fn (string $key, callable $fn) => $fn($payment));
-        $giftCards = new GiftCardService($entityManager, $this->createStub(ValidatorInterface::class), $repository, 50, 100000);
+        $repository->method('withLockedGiftCardPurchase')->willReturnCallback(static fn (string $key, StripeMode $mode, callable $fn) => $payment->getStripeMode() === $mode ? $fn($payment) : null);
+        $configuration ??= self::configuration();
+        $giftCards = new GiftCardService($entityManager, $this->createStub(ValidatorInterface::class), $repository, 50, 100000, $configuration);
 
         if ($bus === null) {
             $bus = $this->createMock(MessageBusInterface::class);
@@ -267,9 +379,17 @@ final class GiftCardCheckoutTest extends TestCase
             $this->createStub(TransportInterface::class),
             'smtp://localhost',
             'cartes-cadeaux@tests.example.test',
+            $configuration,
         );
 
-        return new GiftCardCheckout($repository, $stripe, $giftCards, $delivery, 'http://localhost:8000');
+        return new GiftCardCheckout($repository, $stripe, $giftCards, $delivery, $configuration);
+    }
+
+    public static function configuration(StripeMode $mode = StripeMode::TEST, string $liveEnabled = '0'): StripeConfiguration
+    {
+        $base = $mode->isLive() ? 'https://cartes.example.test' : 'http://localhost:8000';
+
+        return new StripeConfiguration($mode->value, 'rk_'.$mode->value.'_fixture', 'whsec_fixture', $base, $liveEnabled);
     }
 
     private function neverPersist(): EntityManagerInterface&MockObject
