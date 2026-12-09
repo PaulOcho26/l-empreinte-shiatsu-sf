@@ -8,5 +8,8 @@ interface RefundClient
 
     public function retrieveRefund(string $id): array;
 
-    public function findRefund(string $paymentIntent, string $attempt): ?array;
+    public function retrievePaymentIntent(string $id): array;
+
+    /** @return iterable<array> All refunds, including subsequent pages. */
+    public function listRefunds(string $paymentIntent): iterable;
 }

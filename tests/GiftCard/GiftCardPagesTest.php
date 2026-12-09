@@ -133,6 +133,30 @@ final class GiftCardPagesTest extends WebTestCase
         self::assertResponseStatusCodeSame(400);
     }
 
+    public function testWebhookRequestsRetryIfTheRefundCheckIsUnavailable(): void
+    {
+        $client = self::createClient();
+        $purchase = GiftCardCheckoutTest::purchase(true);
+        $payments = $this->createStub(PaymentRepository::class);
+        $payments->method('withLockedGiftCardPurchase')->willReturnCallback(
+            static fn (string $key, StripeMode $mode, callable $operation) => $operation($purchase),
+        );
+        self::getContainer()->set(PaymentRepository::class, $payments);
+        $stripe = $this->createMockForIntersectionOfInterfaces([CheckoutClient::class, RefundClient::class]);
+        $session = GiftCardCheckoutTest::session('complete', 'paid');
+        $stripe->method('verifyEvent')->willReturn([
+            'livemode' => false, 'type' => 'checkout.session.completed', 'data' => ['object' => $session],
+        ]);
+        $stripe->method('retrieve')->willReturn($session);
+        $stripe->expects(self::once())->method('listRefunds')->willThrowException(new \Stripe\Exception\ApiConnectionException('interrupted'));
+        self::getContainer()->set(CheckoutClient::class, $stripe);
+
+        $client->request('POST', '/webhooks/stripe/cartes-cadeaux', server: ['HTTP_STRIPE_SIGNATURE' => 'fixture'], content: '{}');
+
+        self::assertResponseStatusCodeSame(503);
+        self::assertNull($purchase->getGiftCard());
+    }
+
     public function testDeliveryMessageIsRoutedToTheDedicatedMessengerQueue(): void
     {
         self::bootKernel();

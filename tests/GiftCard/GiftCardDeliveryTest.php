@@ -14,6 +14,8 @@ use App\Message\DeliverGiftCard;
 use App\Repository\PaymentRepository;
 use App\Service\GiftCard\GiftCardDeliveryService;
 use App\Service\GiftCard\GiftCardPdf;
+use App\Service\GiftCard\Stripe\GiftCardRefundService;
+use App\Service\GiftCard\Stripe\RefundClient;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\TestCase;
 use Symfony\Bridge\Twig\Mime\TemplatedEmail;
@@ -169,6 +171,7 @@ final class GiftCardDeliveryTest extends TestCase
             'smtp://localhost',
             'cartes-cadeaux@tests.example.test',
             GiftCardCheckoutTest::configuration(),
+            new GiftCardRefundService($em, $repository, $this->createStub(RefundClient::class), GiftCardCheckoutTest::configuration()),
         );
 
         self::assertTrue($service->retryFailed($card, 'admin@example.test'));
@@ -196,6 +199,7 @@ final class GiftCardDeliveryTest extends TestCase
         $service = new GiftCardDeliveryService(
             $em, $payments, $bus, new GiftCardPdf(__DIR__), $transport,
             'smtp://localhost', 'cartes-cadeaux@tests.example.test', GiftCardCheckoutTest::configuration(),
+            new GiftCardRefundService($em, $payments, $this->createStub(RefundClient::class), GiftCardCheckoutTest::configuration()),
         );
 
         self::assertFalse($service->retryFailed($card, 'admin@example.test'));
@@ -213,6 +217,7 @@ final class GiftCardDeliveryTest extends TestCase
     {
         [$payment, $card, $delivery] = $this->confirmedPurchase();
         $card->setStatus(GiftCardStatus::REFUNDING);
+        $payment->startRefund(GiftCardStatus::AVAILABLE);
         $delivery->recordPdf('%PDF-existing');
         $transport = $this->createMock(TransportInterface::class);
         $transport->expects(self::never())->method('send');
@@ -223,6 +228,25 @@ final class GiftCardDeliveryTest extends TestCase
             self::fail('Le worker doit suspendre la livraison.');
         } catch (\RuntimeException $exception) {
             self::assertSame('Livraison suspendue pendant le remboursement.', $exception->getMessage());
+            self::assertSame(Status::FAILED, $delivery->getSendStatus());
+            self::assertSame('%PDF-existing', $delivery->getPdf());
+        }
+    }
+
+    public function testWorkerFailsClosedWhenRemoteRefundCheckIsInterrupted(): void
+    {
+        [$payment, , $delivery] = $this->confirmedPurchase();
+        $delivery->recordPdf('%PDF-existing');
+        $transport = $this->createMock(TransportInterface::class);
+        $transport->expects(self::never())->method('send');
+        $refunds = $this->createMock(RefundClient::class);
+        $refunds->expects(self::once())->method('listRefunds')->willThrowException(new \Stripe\Exception\ApiConnectionException('interrupted'));
+        $service = $this->service($payment, $delivery, $transport, __DIR__, refundClient: $refunds);
+
+        try {
+            $service(new DeliverGiftCard($payment->getGiftCardRequestKey()));
+            self::fail('L’envoi doit être interrompu.');
+        } catch (\Stripe\Exception\ApiConnectionException) {
             self::assertSame(Status::FAILED, $delivery->getSendStatus());
             self::assertSame('%PDF-existing', $delivery->getPdf());
         }
@@ -254,6 +278,7 @@ final class GiftCardDeliveryTest extends TestCase
         string $renderDirectory,
         string $dsn = 'smtp://localhost',
         string $mailFrom = 'cartes-cadeaux@tests.example.test',
+        ?RefundClient $refundClient = null,
     ): GiftCardDeliveryService {
         $entityManager = $this->createMock(EntityManagerInterface::class);
         $entityManager->expects(self::never())->method('persist');
@@ -270,6 +295,7 @@ final class GiftCardDeliveryTest extends TestCase
             $dsn,
             $mailFrom,
             GiftCardCheckoutTest::configuration(),
+            new GiftCardRefundService($entityManager, $payments, $refundClient ?? $this->createStub(RefundClient::class), GiftCardCheckoutTest::configuration()),
         );
     }
 }

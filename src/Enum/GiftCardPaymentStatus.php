@@ -9,6 +9,7 @@ enum GiftCardPaymentStatus: string
     case FAILED = 'FAILED';
     case EXPIRED = 'EXPIRED';
     case CANCELLED = 'CANCELLED';
+    case REFUND_HOLD = 'REFUND_HOLD';
     case REFUNDED = 'REFUNDED';
 
     public function label(): string
@@ -19,6 +20,7 @@ enum GiftCardPaymentStatus: string
             self::FAILED => 'Échoué',
             self::EXPIRED => 'Expiré',
             self::CANCELLED => 'Annulé',
+            self::REFUND_HOLD => 'Émission bloquée — remboursement',
             self::REFUNDED => 'Remboursé',
         };
     }

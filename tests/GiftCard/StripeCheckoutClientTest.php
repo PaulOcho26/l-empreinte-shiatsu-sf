@@ -79,6 +79,35 @@ final class StripeCheckoutClientTest extends TestCase
         }
     }
 
+    public function testRefundListUsesThePaymentIntentOnEveryPage(): void
+    {
+        $http = $this->createMock(ClientInterface::class);
+        $pages = 0;
+        $http->expects(self::exactly(2))->method('request')->willReturnCallback(static function (
+            string $method, string $url, array $headers, array $parameters
+        ) use (&$pages): array {
+            self::assertSame('get', $method);
+            self::assertSame('https://api.stripe.com/v1/refunds', $url);
+            self::assertSame('pi_sample', $parameters['payment_intent']);
+            self::assertSame(100, $parameters['limit']);
+            self::assertSame($pages === 0 ? null : 're_one', $parameters['starting_after'] ?? null);
+            $id = $pages++ === 0 ? 're_one' : 're_two';
+
+            return [json_encode([
+                'object' => 'list', 'url' => '/v1/refunds', 'has_more' => $pages === 1,
+                'data' => [GiftCardCheckoutTest::refund($id, 1000, 'succeeded') + ['object' => 'refund']],
+            ], JSON_THROW_ON_ERROR), 200, []];
+        });
+        $previous = ApiRequestor::httpClient();
+        ApiRequestor::setHttpClient($http);
+        try {
+            $checkout = new StripeCheckoutClient(GiftCardCheckoutTest::configuration());
+            self::assertSame(['re_one', 're_two'], array_column(iterator_to_array($checkout->listRefunds('pi_sample')), 'id'));
+        } finally {
+            ApiRequestor::setHttpClient($previous);
+        }
+    }
+
     public static function modes(): iterable
     {
         yield ['test'];

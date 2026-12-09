@@ -29,6 +29,11 @@
             {% if payment %}<div><dt class="font-semibold">Mode Stripe</dt><dd>{{ payment.stripeMode.value }}</dd></div>{% endif %}
             <div><dt class="font-semibold">Session Checkout</dt><dd class="break-all">{{ payment.stripeCheckoutSessionId ?? '—' }}</dd></div>
             <div><dt class="font-semibold">PaymentIntent</dt><dd class="break-all">{{ payment.stripePaymentIntentId ?? '—' }}</dd></div>
+            {% if payment and payment.succeededRefundCents > 0 %}<div><dt class="font-semibold">Total remboursé</dt><dd>{{ (payment.succeededRefundCents / 100)|number_format(2, ',', ' ') }} €</dd></div>{% endif %}
+            {% if payment and payment.pendingRefundCents > 0 %}<div><dt class="font-semibold">En cours de remboursement</dt><dd>{{ (payment.pendingRefundCents / 100)|number_format(2, ',', ' ') }} €</dd></div>{% endif %}
+            {% if payment and status.value == 'USED' and (paymentStatus == 'REFUNDED' or payment.succeededRefundCents > 0 or payment.pendingRefundCents > 0) %}
+                <div><dt class="font-semibold">Conflit à traiter</dt><dd>La carte a été utilisée. Vérifiez le remboursement et l’opération dans Stripe.</dd></div>
+            {% endif %}
             <div><dt class="font-semibold">Remboursement Stripe</dt><dd class="break-all">{{ payment.stripeRefundId ?? '—' }}</dd>{% if payment.partialRefundObservedAt ?? false %}<dd>Remboursement partiel externe à vérifier</dd>{% endif %}</div>
             <div>
                 <dt class="font-semibold">Génération du PDF</dt>
@@ -56,7 +61,7 @@
                 <button type="submit" class="rounded border px-4 py-2">Relancer la livraison</button>
             </form>
         {% endif %}
-        {% if paymentStatus == 'CONFIRMED' and payment.stripePaymentIntentId and not payment.partialRefundObservedAt and status.value in ['AVAILABLE', 'EXPIRED', 'REFUNDING'] %}
+        {% if paymentStatus == 'CONFIRMED' and payment.stripePaymentIntentId and payment.succeededRefundCents == 0 and status.value in ['AVAILABLE', 'EXPIRED', 'REFUNDING'] %}
             <form method="post" action="{{ path('app_admin_gift_card_refund', {id: card.id}) }}" class="mt-4">
                 <input type="hidden" name="_token" value="{{ csrf_token('refund_gift_card_' ~ card.id) }}">
                 <button type="submit" class="rounded border px-4 py-2">{{ status.value == 'REFUNDING' ? 'Vérifier ou reprendre le remboursement' : 'Rembourser intégralement via Stripe' }}</button>

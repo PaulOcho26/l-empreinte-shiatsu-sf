@@ -7,6 +7,8 @@ use App\Entity\GiftCard;
 use App\Enum\GiftCardStatus;
 use App\Repository\PaymentRepository;
 use App\Service\GiftCard\GiftCardService;
+use App\Service\GiftCard\Stripe\GiftCardRefundService;
+use App\Service\GiftCard\Stripe\RefundClient;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -140,6 +142,29 @@ final class GiftCardServiceTest extends TestCase
         self::assertSame(GiftCardStatus::AVAILABLE, $card->getStatus());
     }
 
+    public function testUseChecksRemotePartialRefundBeforeMarkingCardUsed(): void
+    {
+        $card = $this->newCard('85.50');
+        $card->setStatus(GiftCardStatus::AVAILABLE);
+        $purchase = GiftCardCheckoutTest::purchase(true);
+        $purchase->setStatus('CONFIRMED')->setStripePaymentIntentId('pi_sample');
+        $purchase->setGiftCard($card);
+        $payments = $this->createMock(PaymentRepository::class);
+        $payments->method('findOneBy')->willReturn($purchase);
+        $payments->expects(self::once())->method('withLockedGiftCardPurchase')->willReturnCallback(
+            static fn (string $key, StripeMode $mode, callable $operation) => $operation($purchase),
+        );
+        $em = $this->createMock(EntityManagerInterface::class);
+        $em->expects(self::once())->method('refresh')->with($card, LockMode::PESSIMISTIC_WRITE);
+        $refunds = $this->createMock(RefundClient::class);
+        $refunds->expects(self::once())->method('listRefunds')->with('pi_sample')->willReturn([
+            GiftCardCheckoutTest::refund('re_first', 1000, 'pending'),
+        ]);
+
+        self::assertSame(GiftCardStatus::REFUNDING, $this->service($em, $payments, $refunds)->consume($card));
+        self::assertSame(GiftCardStatus::REFUNDING, $card->getStatus());
+    }
+
     private function newCard(string $amount): GiftCard
     {
         $card = (new GiftCard())->setAmount($amount)->setRecipientName('Éléonore & Louis');
@@ -150,7 +175,7 @@ final class GiftCardServiceTest extends TestCase
         return $card;
     }
 
-    private function service(EntityManagerInterface $entityManager, PaymentRepository $payments): GiftCardService
+    private function service(EntityManagerInterface $entityManager, PaymentRepository $payments, ?RefundClient $refundClient = null): GiftCardService
     {
         return new GiftCardService(
             $entityManager,
@@ -159,6 +184,7 @@ final class GiftCardServiceTest extends TestCase
             50,
             100_000,
             GiftCardCheckoutTest::configuration(),
+            new GiftCardRefundService($entityManager, $payments, $refundClient ?? $this->createStub(RefundClient::class), GiftCardCheckoutTest::configuration()),
         );
     }
 }

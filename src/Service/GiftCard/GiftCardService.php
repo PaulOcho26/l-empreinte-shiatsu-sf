@@ -9,6 +9,7 @@ use App\Enum\GiftCardPaymentStatus;
 use App\Enum\GiftCardStatus;
 use App\Repository\PaymentRepository;
 use App\Service\GiftCard\Stripe\StripeConfiguration;
+use App\Service\GiftCard\Stripe\GiftCardRefundService;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -26,6 +27,7 @@ final class GiftCardService
         #[Autowire('%env(int:GIFT_CARD_MAX_AMOUNT_CENTS)%')]
         private readonly int $maximumCents,
         private readonly StripeConfiguration $stripe,
+        private readonly GiftCardRefundService $refunds,
         #[Autowire('%env(int:GIFT_CARD_VALIDITY_DAYS)%')]
         private readonly int $validityDays = 365,
     ) {
@@ -91,6 +93,7 @@ final class GiftCardService
     public function issueForConfirmedPayment(Payment $payment): void
     {
         if ($payment->getStripeMode() !== $this->stripe->mode
+            || $payment->hasRefundHold()
             || $payment->getGiftCardPaymentStatus() !== GiftCardPaymentStatus::CONFIRMED
             || $payment->getStripePaymentIntentId() === null) {
             throw new \LogicException('L’émission exige un paiement confirmé.');
@@ -120,25 +123,45 @@ final class GiftCardService
     /** Returns the status observed under lock before any transition. */
     public function consume(GiftCard $card, ?string $actor = null): ?GiftCardStatus
     {
-        return $this->entityManager->wrapInTransaction(function () use ($card, $actor): ?GiftCardStatus {
-            $this->entityManager->refresh($card, LockMode::PESSIMISTIC_WRITE);
-            $payment = $this->payments->findOneBy(['giftCard' => $card]);
-            if ($payment !== null && $payment->getStripeMode() !== $this->stripe->mode) {
-                return null;
-            }
+        $purchase = $this->payments->findOneBy(['giftCard' => $card]);
+        if ($purchase === null) {
+            return $this->entityManager->wrapInTransaction(function () use ($card, $actor): GiftCardStatus {
+                $this->entityManager->refresh($card, LockMode::PESSIMISTIC_WRITE);
 
-            $status = $card->getEffectiveStatus();
+                return $this->consumeLocked($card, $actor);
+            });
+        }
+        if ($purchase->getStripeMode() !== $this->stripe->mode) {
+            return null;
+        }
 
-            if ($status === GiftCardStatus::AVAILABLE) {
-                $card->setStatus(GiftCardStatus::USED);
-                $this->entityManager->persist(new GiftCardOperation($card, 'Carte utilisée', $actor));
-            } elseif (in_array($status, [GiftCardStatus::REFUNDING, GiftCardStatus::REFUNDED], true)) {
-                $this->entityManager->persist(new GiftCardOperation($card, 'Utilisation refusée : remboursement', $actor));
-            } elseif ($status === GiftCardStatus::EXPIRED) {
-                $card->setStatus(GiftCardStatus::EXPIRED);
-            }
+        return $this->payments->withLockedGiftCardPurchase(
+            $purchase->getGiftCardRequestKey(),
+            $this->stripe->mode,
+            function (Payment $payment) use ($actor): ?GiftCardStatus {
+                $card = $payment->getGiftCard();
+                if ($card === null) {
+                    return null;
+                }
+                $this->refunds->reconcile($payment);
 
-            return $status;
-        });
+                return $this->consumeLocked($card, $actor);
+            },
+        );
+    }
+
+    private function consumeLocked(GiftCard $card, ?string $actor): GiftCardStatus
+    {
+        $status = $card->getEffectiveStatus();
+        if ($status === GiftCardStatus::AVAILABLE) {
+            $card->setStatus(GiftCardStatus::USED);
+            $this->entityManager->persist(new GiftCardOperation($card, 'Carte utilisée', $actor));
+        } elseif (in_array($status, [GiftCardStatus::REFUNDING, GiftCardStatus::REFUNDED], true)) {
+            $this->entityManager->persist(new GiftCardOperation($card, 'Utilisation refusée : remboursement', $actor));
+        } elseif ($status === GiftCardStatus::EXPIRED) {
+            $card->setStatus(GiftCardStatus::EXPIRED);
+        }
+
+        return $status;
     }
 }

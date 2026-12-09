@@ -61,7 +61,7 @@ final class GiftCardRefundTest extends TestCase
         self::assertSame(CardStatus::REFUNDED, $card->getEffectiveStatus());
         self::assertSame(PaymentStatus::REFUNDED, $payment->getGiftCardPaymentStatus());
         self::assertSame('re_testRefund', $payment->getStripeRefundId());
-        self::assertSame(['Remboursement demandé', 'Réponse Stripe indisponible : carte bloquée', 'Remboursement confirmé'], array_map(static fn (GiftCardOperation $op) => $op->getAction(), $operations));
+        self::assertSame(['Remboursement demandé', 'Remboursement incertain : carte bloquée', 'Remboursement confirmé'], array_map(static fn (GiftCardOperation $op) => $op->getAction(), $operations));
     }
 
     public function testPendingRefundRefreshesByReferenceAndRestoresExpiredCardOnFailure(): void
@@ -98,12 +98,12 @@ final class GiftCardRefundTest extends TestCase
         $payment = $this->payment(CardStatus::USED);
         $refund = $this->refund($payment, 'succeeded');
         $stripe = $this->createMock(RefundClient::class);
-        $stripe->expects(self::once())->method('retrieveRefund')->with('re_testRefund')->willReturn($refund);
+        $stripe->expects(self::exactly(2))->method('retrieveRefund')->with('re_testRefund')->willReturn($refund);
         $operations = [];
         $service = $this->service($payment, $stripe, $operations);
 
-        $service->observe(['livemode' => false, 'data' => ['object' => $refund]]);
-        $service->observe(['livemode' => false, 'data' => ['object' => $refund]]);
+        $service->reconcile($payment, $refund['id']);
+        $service->reconcile($payment, $refund['id']);
 
         self::assertSame(CardStatus::USED, $payment->getGiftCard()->getStatus());
         self::assertSame(PaymentStatus::REFUNDED, $payment->getGiftCardPaymentStatus());
@@ -118,7 +118,7 @@ final class GiftCardRefundTest extends TestCase
         (new \ReflectionProperty($payment, 'refundStartedAt'))->setValue($payment, new \DateTimeImmutable('-1 day'));
         $stripe = $this->createMock(RefundClient::class);
         $stripe->expects(self::never())->method('createRefund');
-        $stripe->expects(self::once())->method('findRefund')->with('pi_testRefund', $payment->getRefundAttemptKey())->willReturn(null);
+        $stripe->expects(self::exactly(2))->method('listRefunds')->with('pi_testRefund')->willReturn([]);
         $operations = [];
         $service = $this->service($payment, $stripe, $operations);
 
@@ -136,8 +136,8 @@ final class GiftCardRefundTest extends TestCase
         $operations = [];
         $service = $this->service($payment, $stripe, $operations);
 
-        $service->observe(['livemode' => false, 'data' => ['object' => $refund]]);
-        $service->observe(['livemode' => false, 'data' => ['object' => $refund]]);
+        $service->reconcile($payment, $refund['id']);
+        $service->reconcile($payment, $refund['id']);
 
         self::assertNotNull($payment->getPartialRefundObservedAt());
         self::assertSame(CardStatus::REFUNDING, $payment->getGiftCard()->getStatus());
@@ -167,8 +167,71 @@ final class GiftCardRefundTest extends TestCase
 
         self::assertSame(Result::UNAVAILABLE, $service->request($payment->getGiftCard(), 'admin@example.test'));
         self::assertSame(CardStatus::AVAILABLE, $payment->getGiftCard()->getStatus());
-        $this->expectException(\InvalidArgumentException::class);
-        $service->observe(['livemode' => false, 'data' => ['object' => $this->refund($payment, 'succeeded')]]);
+        $this->expectException(\LogicException::class);
+        $service->reconcile($payment);
+    }
+
+    public function testCumulativePartialRefundsReachFullAmountWithoutDuplicateAccounting(): void
+    {
+        $payment = $this->payment();
+        $first = GiftCardCheckoutTest::refund('re_first', 4000, 'succeeded', 'pi_testRefund');
+        $second = GiftCardCheckoutTest::refund('re_second', 4550, 'succeeded', 'pi_testRefund');
+        $stripe = $this->createMock(RefundClient::class);
+        $stripe->expects(self::never())->method('createRefund');
+        $stripe->method('listRefunds')->willReturn([$first, $first], [$second], [$second, $first]);
+        $stripe->expects(self::once())->method('retrieveRefund')->with('re_first')->willReturn($first);
+        $operations = [];
+        $service = $this->service($payment, $stripe, $operations);
+
+        $service->reconcile($payment);
+        self::assertSame(4000, $payment->getSucceededRefundCents());
+        self::assertSame(CardStatus::REFUNDING, $payment->getGiftCard()->getStatus());
+
+        $service->reconcile($payment);
+        $service->reconcile($payment);
+        self::assertSame(8550, $payment->getSucceededRefundCents());
+        self::assertSame(PaymentStatus::REFUNDED, $payment->getGiftCardPaymentStatus());
+        self::assertSame(CardStatus::REFUNDED, $payment->getGiftCard()->getStatus());
+        self::assertCount(2, $operations);
+    }
+
+    public function testLostPostFoundInStripeListDoesNotSendAnotherPost(): void
+    {
+        $payment = $this->payment();
+        $observed = [];
+        $stripe = $this->createMock(RefundClient::class);
+        $stripe->method('listRefunds')->willReturnCallback(static function () use (&$observed): array {
+            return $observed;
+        });
+        $stripe->expects(self::once())->method('createRefund')->willReturnCallback(function () use ($payment, &$observed): never {
+            $observed = [$this->refund($payment, 'succeeded')];
+
+            throw new ApiConnectionException('interrupted');
+        });
+        $operations = [];
+        $service = $this->service($payment, $stripe, $operations);
+
+        self::assertSame(Result::PENDING, $service->request($payment->getGiftCard(), 'admin@example.test'));
+        self::assertSame(Result::ALREADY_REFUNDED, $service->request($payment->getGiftCard(), 'admin@example.test'));
+        self::assertSame(8550, $payment->getSucceededRefundCents());
+    }
+
+    public function testPartialRefundAfterUsageKeepsUsageAndRecordsConflictOnce(): void
+    {
+        $payment = $this->payment(CardStatus::USED);
+        $partial = GiftCardCheckoutTest::refund('re_first', 200, 'pending', 'pi_testRefund');
+        $stripe = $this->createStub(RefundClient::class);
+        $stripe->method('listRefunds')->willReturn([$partial], [array_replace($partial, ['status' => 'succeeded'])]);
+        $operations = [];
+        $service = $this->service($payment, $stripe, $operations);
+
+        $service->reconcile($payment);
+        $service->reconcile($payment);
+        self::assertSame(CardStatus::USED, $payment->getGiftCard()->getStatus());
+        self::assertSame(PaymentStatus::CONFIRMED, $payment->getGiftCardPaymentStatus());
+        self::assertSame(200, $payment->getSucceededRefundCents());
+        self::assertCount(1, $operations);
+        self::assertSame('Conflit : remboursement Stripe après utilisation', $operations[0]->getAction());
     }
 
     private function payment(CardStatus $state = CardStatus::AVAILABLE, StripeMode $mode = StripeMode::TEST): Payment

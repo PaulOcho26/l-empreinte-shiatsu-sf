@@ -74,6 +74,63 @@ class Payment
     #[ORM\Column(nullable: true)]
     private ?\DateTimeImmutable $partialRefundObservedAt = null;
 
+    /** @var array<string, array{amount: int, status: string}>|null */
+    #[ORM\Column(type: Types::JSONB, nullable: true)]
+    private ?array $stripeRefunds = null;
+
+    public function getStripeRefunds(): array
+    {
+        return $this->stripeRefunds ?? [];
+    }
+
+    public function recordStripeRefunds(array $refunds): void
+    {
+        $this->stripeRefunds = $refunds === [] ? null : $refunds;
+    }
+
+    public function getSucceededRefundCents(): int
+    {
+        return $this->refundCents(['succeeded']);
+    }
+
+    public function getPendingRefundCents(): int
+    {
+        return $this->refundCents(['pending', 'requires_action']);
+    }
+
+    private function refundCents(array $statuses): int
+    {
+        $cents = 0;
+        foreach ($this->getStripeRefunds() as $refund) {
+            if (in_array($refund['status'], $statuses, true)) {
+                $cents += $refund['amount'];
+            }
+        }
+
+        return $cents;
+    }
+
+    public function hasRefundHold(): bool
+    {
+        return $this->refundAttemptKey !== null
+            || $this->getSucceededRefundCents() > 0
+            || $this->getPendingRefundCents() > 0
+            || $this->hasUnresolvedHistoricalRefund();
+    }
+
+    public function hasUnresolvedHistoricalRefund(): bool
+    {
+        return $this->stripeRefunds === null && $this->partialRefundObservedAt !== null;
+    }
+
+    public function clearRefundAttempt(): void
+    {
+        $this->refundAttemptKey = null;
+        $this->refundStartedAt = null;
+        $this->stripeRefundId = null;
+        $this->previousCardStatus = null;
+    }
+
     public function getPartialRefundObservedAt(): ?\DateTimeImmutable { return $this->partialRefundObservedAt; }
 
     public function recordPartialRefund(): void

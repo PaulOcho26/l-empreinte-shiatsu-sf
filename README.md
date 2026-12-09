@@ -287,6 +287,53 @@ aux prochains lots sur les remboursements hors ordre et la prise en charge
 durable des webhooks. Les tests de mode réel utilisent uniquement des
 doubles et des données fictives.
 
+#### Rapprochement des remboursements
+
+La migration `Version20261209110000` ajoute le suivi des remboursements par
+référence Stripe et l’état `REFUND_HOLD` pour un paiement encaissé dont la
+carte n’a pas encore été émise. Elle conserve les anciens achats, les
+références, les tentatives et l’historique des opérations. Appliquer la
+migration avant de relancer les processus web et Messenger avec ce code.
+
+Le rapprochement relit les remboursements paginés du PaymentIntent, vérifie
+leur montant, devise et mode, puis additionne les montants aboutis et en cours
+par référence. Un remboursement en cours ou abouti bloque l’émission,
+l’utilisation et l’envoi. Le blocage prend fin quand Stripe confirme que
+les tentatives ont échoué ou ont été annulées, et qu’il ne reste aucun
+remboursement actif ou abouti. Lorsque le cumul abouti atteint le montant
+encaissé, l’achat devient remboursé. Une carte déjà utilisée conserve son
+historique d’utilisation, et l’administration affiche le conflit à traiter.
+Un remboursement partiel historique qui ne peut pas être retrouvé chez
+Stripe maintient le blocage et demande une vérification manuelle.
+
+Le rôle administrateur peut lancer **Rapprocher avec Stripe** dans la liste
+des achats lorsque la session Checkout est enregistrée. Cette action relit
+le paiement et les remboursements, et peut reprendre l’émission d’un achat
+éligible. Elle ne crée ni paiement ni remboursement. Si la session n’est
+pas encore enregistrée, renvoyer l’événement Stripe concerné. Les événements
+`refund.created`, `refund.updated` et `refund.failed` peuvent retrouver
+l’achat avant sa confirmation locale via le PaymentIntent et la session.
+La clé API restreinte doit permettre la lecture des sessions Checkout
+(y compris la recherche par PaymentIntent), des PaymentIntents et des
+remboursements paginés, ainsi que l’écriture des remboursements pour
+l’action d’administration.
+
+Pour une demande de remboursement interne dont la réponse est inconnue,
+la carte reste bloquée. La reprise utilise la même tentative et la même clé
+Stripe tant que le délai le permet. Après 22 heures, elle recherche seulement
+le remboursement existant. Si Stripe ne confirme ni succès ni échec,
+vérifier le PaymentIntent dans Workbench et conserver le blocage jusqu’au
+rapprochement.
+
+La réception des webhooks reste synchrone. Une panne Stripe bloque la
+transition et la livraison concernées, et un webhook en échec doit pouvoir
+être rejoué. Les opérations effectuées directement dans Workbench peuvent
+survenir entre la dernière vérification Stripe et une utilisation ou un envoi
+local. Limiter ces interventions et examiner les conflits dans
+l’administration. Le traitement durable des événements est prévu au lot 3.
+Garder les ventes réelles fermées jusqu’à sa validation et à la recette
+PlanetHoster.
+
 ## 10. Tests automatisés
 
 Les tests utilisent une base PostgreSQL distincte :
@@ -313,10 +360,11 @@ docker compose exec -T \
 ```
 
 Pour cibler les tests cartes cadeaux et la séparation PostgreSQL, ajouter
-`tests/GiftCard tests/Repository/GiftCardPaymentModeTest.php` à la commande PHPUnit.
+`tests/GiftCard tests/Repository/GiftCardPaymentModeTest.php tests/Repository/GiftCardRefundReconciliationTest.php` à la commande PHPUnit.
 La base de tests doit avoir les migrations appliquées.
 
-Un test manuel de livraison est également disponible dans :
+Le scénario manuel utilise une file Mailpit de test vide et exécute le
+traitement de livraison avec le client Stripe fictif dans le même processus :
 
     tests/manual/gift-card-mailpit.php
 

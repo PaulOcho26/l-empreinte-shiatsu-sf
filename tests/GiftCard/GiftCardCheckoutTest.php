@@ -15,6 +15,8 @@ use App\Service\GiftCard\GiftCardPdf;
 use App\Service\GiftCard\GiftCardService;
 use App\Service\GiftCard\Stripe\CheckoutClient;
 use App\Service\GiftCard\Stripe\GiftCardCheckout;
+use App\Service\GiftCard\Stripe\GiftCardRefundService;
+use App\Service\GiftCard\Stripe\RefundClient;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -306,6 +308,100 @@ final class GiftCardCheckoutTest extends TestCase
             ->receive('payload', 'signature');
     }
 
+    public function testFullRefundBeforeCheckoutAndLostSessionResponseNeverIssueACard(): void
+    {
+        $payment = self::purchase();
+        $payment->markCheckoutStarted(new \DateTimeImmutable());
+        $session = self::session('complete', 'paid');
+        $refund = self::refund('re_first', 8550, 'succeeded');
+        $stripe = $this->createMock(CheckoutClient::class);
+        $stripe->method('verifyEvent')->willReturn(
+            self::event('refund.created', $refund + ['livemode' => false]),
+            self::event('checkout.session.completed', $session),
+        );
+        $stripe->expects(self::once())->method('findSessionForPaymentIntent')->with('pi_sample')->willReturn(self::SESSION);
+        $stripe->expects(self::once())->method('retrieve')->with(self::SESSION)->willReturn($session);
+        $refundClient = $this->createMock(RefundClient::class);
+        $refundClient->expects(self::once())->method('retrievePaymentIntent')->with('pi_sample')->willReturn($session['payment_intent']);
+        $refundClient->method('listRefunds')->willReturn([], [$refund]);
+        $refundClient->expects(self::once())->method('retrieveRefund')->with('re_first')->willReturn($refund);
+        $checkout = $this->checkout($payment, $stripe, $this->neverPersist(), refundClient: $refundClient);
+
+        $checkout->receive('early refund', 'signature');
+        self::assertSame(Status::REFUNDED, $payment->getGiftCardPaymentStatus());
+        self::assertSame(8550, $payment->getSucceededRefundCents());
+        self::assertSame(self::SESSION, $payment->getStripeCheckoutSessionId());
+        $checkout->receive('late checkout', 'signature');
+        self::assertNull($payment->getGiftCard());
+    }
+
+    public function testPendingPartialRefundBlocksIssuingUntilStripeConfirmsFailure(): void
+    {
+        $payment = self::purchase(true);
+        $session = self::session('complete', 'paid');
+        $pending = self::refund('re_first', 2400, 'requires_action');
+        $failed = array_replace($pending, ['status' => 'failed']);
+        $stripe = $this->createStub(CheckoutClient::class);
+        $stripe->method('verifyEvent')->willReturn(
+            self::event('checkout.session.completed', $session),
+            self::event('refund.created', $pending + ['livemode' => false]),
+            self::event('refund.failed', $failed + ['livemode' => false]),
+            self::event('refund.created', $pending + ['livemode' => false]),
+        );
+        $stripe->method('retrieve')->willReturn($session);
+        $refundClient = $this->createMock(RefundClient::class);
+        $refundClient->method('listRefunds')->willReturn([$pending], [$pending], [$failed], [$failed]);
+        $refundClient->expects(self::exactly(3))->method('retrieveRefund')->willReturn($pending, $failed, $failed);
+        $em = $this->createMock(EntityManagerInterface::class);
+        $delivery = null;
+        $em->expects(self::exactly(2))->method('persist')->willReturnCallback(static function (GiftCard|GiftCardDelivery $entity) use (&$delivery): void {
+            if ($entity instanceof GiftCard) {
+                (new \ReflectionProperty($entity, 'id'))->setValue($entity, 123);
+            } else {
+                $delivery = $entity;
+            }
+        });
+        $em->method('find')->willReturnCallback(static function () use (&$delivery): ?GiftCardDelivery {
+            return $delivery;
+        });
+        $bus = $this->createMock(MessageBusInterface::class);
+        $bus->expects(self::once())->method('dispatch')->willReturnCallback(static fn (DeliverGiftCard $message) => new Envelope($message));
+        $checkout = $this->checkout($payment, $stripe, $em, $bus, refundClient: $refundClient);
+
+        $checkout->receive('checkout', 'signature');
+        $checkout->receive('early replay', 'signature');
+        self::assertSame(Status::REFUND_HOLD, $payment->getGiftCardPaymentStatus());
+        self::assertSame(2400, $payment->getPendingRefundCents());
+        self::assertNull($payment->getGiftCard());
+
+        $checkout->receive('refund failed', 'signature');
+        self::assertSame(Status::CONFIRMED, $payment->getGiftCardPaymentStatus());
+        self::assertSame(0, $payment->getPendingRefundCents());
+        $card = $payment->getGiftCard();
+        self::assertNotNull($card);
+        $checkout->receive('stale refund.created', 'signature');
+        self::assertSame($card, $payment->getGiftCard());
+    }
+
+    public function testInterruptedRefundReadPropagatesWithoutIssuing(): void
+    {
+        $payment = self::purchase(true);
+        $session = self::session('complete', 'paid');
+        $stripe = $this->createStub(CheckoutClient::class);
+        $stripe->method('verifyEvent')->willReturn(self::event('checkout.session.completed', $session));
+        $stripe->method('retrieve')->willReturn($session);
+        $refundClient = $this->createStub(RefundClient::class);
+        $refundClient->method('listRefunds')->willThrowException(new \Stripe\Exception\ApiConnectionException('interrupted'));
+        $this->expectException(\Stripe\Exception\ApiConnectionException::class);
+
+        $this->checkout($payment, $stripe, $this->neverPersist(), refundClient: $refundClient)->receive('checkout', 'signature');
+    }
+
+    public static function refund(string $id, int $amount, string $status, string $intent = 'pi_sample'): array
+    {
+        return ['id' => $id, 'amount' => $amount, 'status' => $status, 'currency' => 'eur', 'payment_intent' => $intent];
+    }
+
     public static function purchase(bool $withSession = false, StripeMode $mode = StripeMode::TEST): Payment
     {
         $payment = (new Payment())->setAmount('85.50')->setStatus(Status::PENDING->value);
@@ -360,12 +456,16 @@ final class GiftCardCheckoutTest extends TestCase
         return ['livemode' => $session['livemode'], 'type' => $type, 'data' => ['object' => $session]];
     }
 
-    private function checkout(Payment $payment, CheckoutClient $stripe, EntityManagerInterface $entityManager, ?MessageBusInterface $bus = null, ?StripeConfiguration $configuration = null): GiftCardCheckout
+    private function checkout(Payment $payment, CheckoutClient $stripe, EntityManagerInterface $entityManager, ?MessageBusInterface $bus = null, ?StripeConfiguration $configuration = null, ?RefundClient $refundClient = null): GiftCardCheckout
     {
         $repository = $this->createStub(PaymentRepository::class);
         $repository->method('withLockedGiftCardPurchase')->willReturnCallback(static fn (string $key, StripeMode $mode, callable $fn) => $payment->getStripeMode() === $mode ? $fn($payment) : null);
         $configuration ??= self::configuration();
-        $giftCards = new GiftCardService($entityManager, $this->createStub(ValidatorInterface::class), $repository, 50, 100000, $configuration);
+        $repository->method('findOneBy')->willReturnCallback(static fn (array $criteria): ?Payment =>
+            ($criteria['stripePaymentIntentId'] ?? null) === $payment->getStripePaymentIntentId()
+                && $criteria['stripeMode'] === $payment->getStripeMode() ? $payment : null);
+        $refunds = new GiftCardRefundService($entityManager, $repository, $refundClient ?? $this->createStub(RefundClient::class), $configuration);
+        $giftCards = new GiftCardService($entityManager, $this->createStub(ValidatorInterface::class), $repository, 50, 100000, $configuration, $refunds);
 
         if ($bus === null) {
             $bus = $this->createMock(MessageBusInterface::class);
@@ -380,9 +480,10 @@ final class GiftCardCheckoutTest extends TestCase
             'smtp://localhost',
             'cartes-cadeaux@tests.example.test',
             $configuration,
+            $refunds,
         );
 
-        return new GiftCardCheckout($repository, $stripe, $giftCards, $delivery, $configuration);
+        return new GiftCardCheckout($repository, $stripe, $giftCards, $delivery, $configuration, $refunds);
     }
 
     public static function configuration(StripeMode $mode = StripeMode::TEST, string $liveEnabled = '0'): StripeConfiguration

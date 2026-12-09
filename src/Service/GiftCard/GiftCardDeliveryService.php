@@ -12,6 +12,8 @@ use App\Enum\GiftCardStatus;
 use App\Message\DeliverGiftCard;
 use App\Repository\PaymentRepository;
 use App\Service\GiftCard\Stripe\StripeConfiguration;
+use App\Service\GiftCard\Stripe\GiftCardRefundService;
+use Stripe\Exception\ApiErrorException;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bridge\Twig\Mime\TemplatedEmail;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -34,17 +36,24 @@ final class GiftCardDeliveryService
         #[Autowire('%env(GIFT_CARD_MAIL_FROM)%')]
         private readonly string $mailFrom,
         private readonly StripeConfiguration $stripe,
+        private readonly GiftCardRefundService $refunds,
     ) {
     }
 
     /** The caller holds the payment lock and commits the Doctrine queue entry with the purchase. */
-    public function schedule(Payment $payment): void
+    public function schedule(Payment $payment, bool $resumeSuspended = false): void
     {
         $card = $payment->getGiftCard();
-        if (!$this->canDeliver($payment)) {
+        if (!$this->canDeliver($payment) || $payment->hasRefundHold()) {
             throw new \LogicException('La livraison exige une carte liée à un paiement confirmé.');
         }
-        if ($card->getId() !== null && $this->findDelivery($card) !== null) {
+        $delivery = $card->getId() === null ? null : $this->findDelivery($card);
+        if ($delivery !== null) {
+            if ($resumeSuspended) {
+                $this->entityManager->refresh($delivery);
+                $this->queueFailed($payment, $delivery, null);
+            }
+
             return;
         }
 
@@ -74,17 +83,22 @@ final class GiftCardDeliveryService
                 return false;
             }
             $this->entityManager->refresh($delivery);
-            if ($delivery->getRetryQueuedAt() !== null
-                || ($delivery->getGenerationStatus() !== DeliveryStatus::FAILED && $delivery->getSendStatus() !== DeliveryStatus::FAILED)) {
-                return false;
-            }
-
-            $delivery->markRetryQueued();
-            $this->entityManager->persist(new GiftCardOperation($card, 'Reprise de la livraison mise en file', $actor));
-            $this->bus->dispatch(new DeliverGiftCard($payment->getGiftCardRequestKey()));
-
-            return true;
+            return $this->queueFailed($payment, $delivery, $actor);
         }) ?? false;
+    }
+
+    private function queueFailed(Payment $payment, GiftCardDelivery $delivery, ?string $actor): bool
+    {
+        if ($delivery->getRetryQueuedAt() !== null
+            || ($delivery->getGenerationStatus() !== DeliveryStatus::FAILED && $delivery->getSendStatus() !== DeliveryStatus::FAILED)) {
+            return false;
+        }
+
+        $delivery->markRetryQueued();
+        $this->entityManager->persist(new GiftCardOperation($payment->getGiftCard(), 'Reprise de la livraison mise en file', $actor));
+        $this->bus->dispatch(new DeliverGiftCard($payment->getGiftCardRequestKey()));
+
+        return true;
     }
 
     #[AsMessageHandler]
@@ -129,12 +143,12 @@ final class GiftCardDeliveryService
             }
 
             return null;
-        });
+        }, beforeSend: true);
     }
 
-    private function process(DeliverGiftCard $message, callable $phase): void
+    private function process(DeliverGiftCard $message, callable $phase, bool $beforeSend = false): void
     {
-        $failure = $this->payments->withLockedGiftCardPurchase($message->purchaseKey, $this->stripe->mode, function (Payment $payment) use ($phase): ?\Throwable {
+        $failure = $this->payments->withLockedGiftCardPurchase($message->purchaseKey, $this->stripe->mode, function (Payment $payment) use ($phase, $beforeSend): ?\Throwable {
             $card = $payment->getGiftCard();
             if (!$this->canDeliver($payment)) {
                 return null;
@@ -145,16 +159,26 @@ final class GiftCardDeliveryService
             }
             $this->entityManager->refresh($delivery);
             $this->entityManager->refresh($card);
-            if ($card->getStatus() === GiftCardStatus::REFUNDED) {
+            if ($delivery->getSendStatus() === DeliveryStatus::COMPLETED) {
                 return null;
             }
-            if ($card->getStatus() === GiftCardStatus::REFUNDING && $delivery->getSendStatus() !== DeliveryStatus::COMPLETED) {
-                $delivery->clearRetryQueued();
-                if ($delivery->getGenerationStatus() === DeliveryStatus::COMPLETED) {
-                    $delivery->recordSendFailure();
-                } else {
-                    $delivery->recordGenerationFailure();
+
+            try {
+                if ($beforeSend || $payment->hasRefundHold() || $card->getStatus() === GiftCardStatus::REFUNDING) {
+                    $this->refunds->reconcile($payment);
                 }
+            } catch (ApiErrorException|\LogicException $exception) {
+                $this->recordBlockedDelivery($delivery);
+
+                return $exception;
+            }
+            if ($card->getStatus() === GiftCardStatus::REFUNDED) {
+                $delivery->clearRetryQueued();
+
+                return null;
+            }
+            if ($payment->hasRefundHold() || $card->getStatus() === GiftCardStatus::REFUNDING) {
+                $this->recordBlockedDelivery($delivery);
 
                 return new \RuntimeException('Livraison suspendue pendant le remboursement.');
             }
@@ -164,6 +188,16 @@ final class GiftCardDeliveryService
 
         if ($failure !== null) {
             throw $failure;
+        }
+    }
+
+    private function recordBlockedDelivery(GiftCardDelivery $delivery): void
+    {
+        $delivery->clearRetryQueued();
+        if ($delivery->getGenerationStatus() === DeliveryStatus::COMPLETED) {
+            $delivery->recordSendFailure();
+        } else {
+            $delivery->recordGenerationFailure();
         }
     }
 

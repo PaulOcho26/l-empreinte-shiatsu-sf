@@ -23,7 +23,7 @@ final class GiftCardCheckout
         private readonly GiftCardService $giftCards,
         private readonly GiftCardDeliveryService $delivery,
         private readonly StripeConfiguration $configuration,
-        private readonly ?GiftCardRefundService $refunds = null,
+        private readonly GiftCardRefundService $refunds,
     ) {
     }
 
@@ -134,7 +134,7 @@ final class GiftCardCheckout
 
         $type = $event['type'] ?? null;
         if (in_array($type, ['refund.created', 'refund.updated', 'refund.failed'], true)) {
-            $this->refunds?->observe($event);
+            $this->receiveRefund($event['data']['object'] ?? []);
 
             return;
         }
@@ -162,12 +162,9 @@ final class GiftCardCheckout
             }
 
             $status = $payment->getGiftCardPaymentStatus();
-            if ($status === Status::CONFIRMED) {
-                $this->delivery->schedule($payment);
+            if ($payment->getStripePaymentIntentId() !== null) {
+                $this->fulfill($payment);
 
-                return;
-            }
-            if ($status === Status::REFUNDED) {
                 return;
             }
 
@@ -179,25 +176,8 @@ final class GiftCardCheckout
             $payment->setStripeCheckoutSessionId($sessionId);
 
             if (($session['payment_status'] ?? null) === 'paid') {
-                $intent = $session['payment_intent'] ?? null;
-                $intentId = is_array($intent) ? ($intent['id'] ?? null) : null;
-                if (
-                    !is_string($intentId) || !preg_match('/\Api_[A-Za-z0-9]+\z/', $intentId)
-                    || ($session['status'] ?? null) !== 'complete'
-                    || ($intent['status'] ?? null) !== 'succeeded'
-                    || ($intent['livemode'] ?? null) !== $this->configuration->mode->isLive()
-                    || ($intent['currency'] ?? null) !== 'eur'
-                    || ($intent['amount_received'] ?? null) !== $payment->getExpectedAmountCents()
-                    || ($intent['metadata']['gift_card_purchase'] ?? null) !== $payment->getGiftCardRequestKey()
-                    || ($payment->getStripePaymentIntentId() !== null && $payment->getStripePaymentIntentId() !== $intentId)
-                ) {
-                    throw new \InvalidArgumentException('PaymentIntent différent du paiement attendu.');
-                }
-
-                $payment->setStripePaymentIntentId($intentId);
-                $payment->setStatus(Status::CONFIRMED->value);
-                $this->giftCards->issueForConfirmedPayment($payment);
-                $this->delivery->schedule($payment);
+                $payment->setStripePaymentIntentId($this->validatePaidSession($session, $payment));
+                $this->fulfill($payment);
 
                 return;
             }
@@ -212,6 +192,108 @@ final class GiftCardCheckout
                 $payment->setStatus(Status::FAILED->value);
             }
         });
+    }
+
+    public function reconcilePurchase(string $key): bool
+    {
+        return $this->payments->withLockedGiftCardPurchase($key, $this->configuration->mode, function (Payment $payment): bool {
+            $sessionId = $payment->getStripeCheckoutSessionId();
+            if ($sessionId === null || $payment->getCheckoutStartedAt() === null) {
+                return false;
+            }
+            if ($payment->getStripePaymentIntentId() === null) {
+                $session = $this->client->retrieve($sessionId);
+                $this->checkSession($session, $payment);
+                if (($session['payment_status'] ?? null) !== 'paid') {
+                    return false;
+                }
+                $payment->setStripePaymentIntentId($this->validatePaidSession($session, $payment));
+            }
+            $this->fulfill($payment);
+
+            return true;
+        }) ?? false;
+    }
+
+    private function receiveRefund(array $object): void
+    {
+        $intentId = $object['payment_intent'] ?? null;
+        $reference = $object['id'] ?? null;
+        if (!is_string($intentId) || !preg_match('/\Api_[A-Za-z0-9]+\z/', $intentId)
+            || !is_string($reference) || !preg_match('/\Are_[A-Za-z0-9]+\z/', $reference)) {
+            return;
+        }
+        $key = $this->refunds->purchaseKeyForIntent($intentId);
+        if ($key === null) {
+            return;
+        }
+
+        $this->payments->withLockedGiftCardPurchase($key, $this->configuration->mode, function (Payment $payment) use ($intentId, $reference): void {
+            if ($payment->getCheckoutStartedAt() === null) {
+                throw new \InvalidArgumentException('Aucune tentative Checkout enregistrée pour cet achat.');
+            }
+            if ($payment->getStripePaymentIntentId() === null) {
+                $sessionId = $payment->getStripeCheckoutSessionId() ?? $this->client->findSessionForPaymentIntent($intentId);
+                if ($sessionId === null) {
+                    throw new \LogicException('Session Checkout en attente de rapprochement.');
+                }
+                $session = $this->client->retrieve($sessionId);
+                $this->checkSession($session, $payment);
+                if (($session['payment_status'] ?? null) !== 'paid') {
+                    throw new \LogicException('Paiement Stripe en attente de rapprochement.');
+                }
+                if ($session['id'] !== $sessionId || $this->validatePaidSession($session, $payment) !== $intentId) {
+                    throw new \LogicException('Session Checkout incohérente pour le remboursement.');
+                }
+                $payment->setStripeCheckoutSessionId($sessionId);
+                $payment->setStripePaymentIntentId($intentId);
+            } elseif ($payment->getStripePaymentIntentId() !== $intentId) {
+                throw new \InvalidArgumentException('PaymentIntent différent du paiement attendu.');
+            }
+
+            $this->fulfill($payment, $reference);
+        });
+    }
+
+    /** Called under the payment lock, after the Checkout session and intent have been verified. */
+    private function fulfill(Payment $payment, ?string $refundId = null): void
+    {
+        $wasHeld = $payment->hasRefundHold();
+        $this->refunds->reconcile($payment, $refundId);
+        if ($payment->getGiftCardPaymentStatus() === Status::REFUNDED) {
+            return;
+        }
+        if ($payment->hasRefundHold()) {
+            if ($payment->getGiftCard() === null) {
+                $payment->setStatus(Status::REFUND_HOLD->value);
+            }
+
+            return;
+        }
+
+        $payment->setStatus(Status::CONFIRMED->value);
+        $this->giftCards->issueForConfirmedPayment($payment);
+        $this->delivery->schedule($payment, $wasHeld);
+    }
+
+    private function validatePaidSession(array $session, Payment $payment): string
+    {
+        $intent = $session['payment_intent'] ?? null;
+        $intentId = is_array($intent) ? ($intent['id'] ?? null) : null;
+        if (
+            !is_string($intentId) || !preg_match('/\Api_[A-Za-z0-9]+\z/', $intentId)
+            || ($session['status'] ?? null) !== 'complete'
+            || ($session['payment_status'] ?? null) !== 'paid'
+            || ($intent['status'] ?? null) !== 'succeeded'
+            || ($intent['livemode'] ?? null) !== $this->configuration->mode->isLive()
+            || ($intent['currency'] ?? null) !== 'eur'
+            || ($intent['amount_received'] ?? null) !== $payment->getExpectedAmountCents()
+            || ($intent['metadata']['gift_card_purchase'] ?? null) !== $payment->getGiftCardRequestKey()
+        ) {
+            throw new \InvalidArgumentException('PaymentIntent différent du paiement attendu.');
+        }
+
+        return $intentId;
     }
 
     private function checkSession(array $session, Payment $payment): void

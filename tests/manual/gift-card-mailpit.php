@@ -9,6 +9,8 @@ use App\Enum\GiftCardDeliveryStatus;
 use App\Enum\GiftCardPaymentStatus;
 use App\Kernel;
 use App\Enum\StripeMode;
+use App\Message\DeliverGiftCard;
+use App\Service\GiftCard\Stripe\RefundClient;
 use App\Repository\PaymentRepository;
 use App\Service\GiftCard\GiftCardDeliveryService;
 use App\Service\GiftCard\GiftCardService;
@@ -84,13 +86,7 @@ $draft = (new GiftCard())->setAmount('85,50')->setRecipientName('Éléonore D’
     ->setMessage('Pour vous deux, un moment de douceur et de sérénité.');
 $draft->setPurchaserName('Camille Démonstration');
 $draft->setPurchaserEmail($email);
-$giftCards = $container->get(GiftCardService::class);
-$giftCards->registerPendingPurchase($draft, $key);
-$payment = $payments->findOneBy(['giftCardRequestKey' => $key]);
-if (!$payment instanceof Payment || $payment->getGiftCardPaymentStatus() !== GiftCardPaymentStatus::PENDING
-    || $payment->getGiftCard() !== null) {
-    throw new RuntimeException('L’achat doit être en attente sans carte avant la confirmation.');
-}
+// The simulated Checkout session is filled once the real local reservation supplies its ID.
 
 $session = [
     'id' => 'cs_test_mailpit'.$key,
@@ -98,8 +94,7 @@ $session = [
     'mode' => 'payment',
     'livemode' => false,
     'currency' => 'eur',
-    'amount_total' => $payment->getExpectedAmountCents(),
-    'client_reference_id' => (string) $payment->getId(),
+    'amount_total' => 8550,
     'metadata' => ['gift_card_purchase' => $key],
     'status' => 'complete',
     'payment_status' => 'paid',
@@ -108,15 +103,51 @@ $session = [
         'status' => 'succeeded',
         'livemode' => false,
         'currency' => 'eur',
-        'amount_received' => $payment->getExpectedAmountCents(),
+        'amount_received' => 8550,
         'metadata' => ['gift_card_purchase' => $key],
     ],
 ];
 
 $signingSecret = 'whsec_'.bin2hex(random_bytes(32));
-$client = new class($session, new StripeCheckoutClient(new StripeConfiguration('test', '', $signingSecret, ''))) implements CheckoutClient {
-    public function __construct(private readonly array $session, private readonly StripeCheckoutClient $verifier)
+$client = new class($session, new StripeCheckoutClient(new StripeConfiguration('test', '', $signingSecret, ''))) implements CheckoutClient, RefundClient {
+    public function __construct(private array $session, private readonly StripeCheckoutClient $verifier)
     {
+    }
+
+    public function bindPurchase(int $id): array
+    {
+        $this->session['client_reference_id'] = (string) $id;
+
+        return $this->session;
+    }
+
+    public function findSessionForPaymentIntent(string $paymentIntent): ?string
+    {
+        return $this->session['id'];
+    }
+
+    public function listRefunds(string $paymentIntent): iterable
+    {
+        if ($paymentIntent !== $this->session['payment_intent']['id']) {
+            throw new LogicException('PaymentIntent simulé inconnu.');
+        }
+
+        return [];
+    }
+
+    public function createRefund(string $paymentIntent, int $amountCents, string $attempt): array
+    {
+        throw new LogicException('Ce scénario ne traite aucun remboursement.');
+    }
+
+    public function retrieveRefund(string $id): array
+    {
+        throw new LogicException('Ce scénario ne traite aucun remboursement.');
+    }
+
+    public function retrievePaymentIntent(string $id): array
+    {
+        throw new LogicException('Ce scénario utilise le PaymentIntent de la session.');
     }
 
     public function create(array $parameters, string $idempotencyKey): array
@@ -147,7 +178,15 @@ $client = new class($session, new StripeCheckoutClient(new StripeConfiguration('
     }
 };
 
-$checkout = new GiftCardCheckout($payments, $client, $giftCards, $container->get(GiftCardDeliveryService::class), new StripeConfiguration('test', '', '', 'http://localhost:8000'));
+$container->set(CheckoutClient::class, $client);
+$container->get(GiftCardService::class)->registerPendingPurchase($draft, $key);
+$payment = $payments->findOneBy(['giftCardRequestKey' => $key]);
+if (!$payment instanceof Payment || $payment->getGiftCardPaymentStatus() !== GiftCardPaymentStatus::PENDING
+    || $payment->getGiftCard() !== null) {
+    throw new RuntimeException('L’achat doit être en attente sans carte avant la confirmation.');
+}
+$session = $client->bindPurchase($payment->getId());
+$checkout = $container->get(GiftCardCheckout::class);
 $checkout->start($key);
 $payload = json_encode([
     'id' => 'evt_mailpit'.$key,
@@ -160,5 +199,16 @@ $timestamp = time();
 $signature = 't='.$timestamp.',v1='.hash_hmac('sha256', $timestamp.'.'.$payload, $signingSecret);
 $checkout->receive($payload, $signature);
 $checkout->receive($payload, $signature);
+
+// Use the same fake Stripe client for the handler and the actual local Mailpit transport.
+$receiver = $container->get('messenger.transport.gift_cards');
+foreach ($receiver->get() as $envelope) {
+    $message = $envelope->getMessage();
+    if (!$message instanceof DeliverGiftCard || $message->purchaseKey !== $key) {
+        throw new RuntimeException('Utilisez une file de test Mailpit vide.');
+    }
+    ($container->get(GiftCardDeliveryService::class))($message);
+    $receiver->ack($envelope);
+}
 
 printf("Base : %s\nAchat : %s\nDestinataire Mailpit : %s\n", $database, $key, $email);

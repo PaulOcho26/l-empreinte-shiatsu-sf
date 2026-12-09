@@ -28,6 +28,16 @@ final class StripeCheckoutClient implements CheckoutClient, RefundClient
         ])->toArray();
     }
 
+    public function findSessionForPaymentIntent(string $paymentIntent): ?string
+    {
+        $sessions = $this->client()->checkout->sessions->all(['payment_intent' => $paymentIntent, 'limit' => 2]);
+        if (count($sessions->data) > 1 || $sessions->has_more) {
+            throw new \LogicException('Plusieurs sessions Stripe correspondent au même paiement.');
+        }
+
+        return $sessions->data[0]->id ?? null;
+    }
+
     public function expire(string $sessionId): array
     {
         $this->requireSessionMode($sessionId);
@@ -62,15 +72,16 @@ final class StripeCheckoutClient implements CheckoutClient, RefundClient
         return $this->client()->refunds->retrieve($id)->toArray();
     }
 
-    public function findRefund(string $paymentIntent, string $attempt): ?array
+    public function retrievePaymentIntent(string $id): array
     {
-        foreach ($this->client()->refunds->all(['payment_intent' => $paymentIntent])->autoPagingIterator() as $refund) {
-            if (($refund->metadata->gift_card_refund ?? null) === $attempt) {
-                return $refund->toArray();
-            }
-        }
+        return $this->client()->paymentIntents->retrieve($id)->toArray();
+    }
 
-        return null;
+    public function listRefunds(string $paymentIntent): iterable
+    {
+        foreach ($this->client()->refunds->all(['payment_intent' => $paymentIntent, 'limit' => 100])->autoPagingIterator() as $refund) {
+            yield $refund->toArray();
+        }
     }
 
     private function client(): StripeClient

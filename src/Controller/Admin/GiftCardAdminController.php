@@ -13,11 +13,14 @@ use App\Repository\PaymentRepository;
 use App\Service\GiftCard\GiftCardDeliveryService;
 use App\Service\GiftCard\GiftCardService;
 use App\Service\GiftCard\Stripe\GiftCardRefundService;
+use App\Service\GiftCard\Stripe\GiftCardCheckout;
 use App\Service\GiftCard\Stripe\StripeConfiguration;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Exception\ServiceUnavailableHttpException;
+use Stripe\Exception\ApiErrorException;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 
@@ -81,7 +84,11 @@ final class GiftCardAdminController extends AbstractController
     {
         $this->checkActionToken($request, 'consume_gift_card_', $card);
 
-        $status = $giftCards->consume($card, $this->getUser()->getUserIdentifier());
+        try {
+            $status = $giftCards->consume($card, $this->getUser()->getUserIdentifier());
+        } catch (ApiErrorException|\LogicException) {
+            throw new ServiceUnavailableHttpException(message: 'Impossible de vérifier le paiement. La carte n’a pas été utilisée.');
+        }
         $message = match ($status) {
             null => throw $this->createNotFoundException(),
             GiftCardStatus::AVAILABLE => 'La carte cadeau a été utilisée.',
@@ -111,7 +118,11 @@ final class GiftCardAdminController extends AbstractController
     public function refund(GiftCard $card, Request $request, GiftCardRefundService $refunds): Response
     {
         $this->checkActionToken($request, 'refund_gift_card_', $card);
-        $result = $refunds->request($card, $this->getUser()->getUserIdentifier());
+        try {
+            $result = $refunds->request($card, $this->getUser()->getUserIdentifier());
+        } catch (ApiErrorException|\LogicException) {
+            throw new ServiceUnavailableHttpException(message: 'Impossible de vérifier le paiement auprès de Stripe.');
+        }
         $message = match ($result) {
             GiftCardRefundResult::CONFIRMED => 'Stripe a confirmé le remboursement.',
             GiftCardRefundResult::PENDING => 'Le remboursement est en cours de vérification. La carte reste bloquée.',
@@ -123,6 +134,27 @@ final class GiftCardAdminController extends AbstractController
         $this->addFlash($result === GiftCardRefundResult::CONFIRMED ? 'success' : 'info', $message);
 
         return $this->redirectToRoute('app_admin_gift_card_show', ['id' => $card->getId()], Response::HTTP_SEE_OTHER);
+    }
+
+    #[Route('/achats/{id}/rapprocher', name: 'reconcile', requirements: ['id' => '\d+'], methods: ['POST'])]
+    public function reconcile(int $id, Request $request, GiftCardCheckout $checkout): Response
+    {
+        $payment = $this->payments->findOneBy(['id' => $id, 'stripeMode' => $this->stripe->mode]);
+        if ($payment === null) {
+            throw $this->createNotFoundException();
+        }
+        if (!$this->isCsrfTokenValid('reconcile_gift_card_'.$id, $request->request->getString('_token'))) {
+            throw $this->createAccessDeniedException('Jeton CSRF invalide.');
+        }
+
+        try {
+            $reconciled = $checkout->reconcilePurchase($payment->getGiftCardRequestKey());
+        } catch (ApiErrorException|\LogicException) {
+            throw new ServiceUnavailableHttpException(message: 'Le rapprochement Stripe est temporairement indisponible.');
+        }
+        $this->addFlash('info', $reconciled ? 'Le paiement a été rapproché avec Stripe.' : 'Aucun paiement encaissé à rapprocher.');
+
+        return $this->redirectToRoute('app_admin_gift_card_purchases', status: Response::HTTP_SEE_OTHER);
     }
 
     private function visiblePayment(GiftCard $card): ?Payment
