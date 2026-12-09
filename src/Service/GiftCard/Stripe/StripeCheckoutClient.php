@@ -2,13 +2,18 @@
 
 namespace App\Service\GiftCard\Stripe;
 
+use Stripe\ApiRequestor;
 use Stripe\Exception\SignatureVerificationException;
+use Stripe\HttpClient\CurlClient;
 use Stripe\StripeClient;
 use Stripe\Webhook;
 
 final class StripeCheckoutClient implements CheckoutClient, RefundClient
 {
-    public function __construct(private readonly StripeConfiguration $configuration)
+    public function __construct(
+        private readonly StripeConfiguration $configuration,
+        private readonly StripeNetworkBudget $budget = new StripeNetworkBudget(),
+    )
     {
     }
 
@@ -79,9 +84,45 @@ final class StripeCheckoutClient implements CheckoutClient, RefundClient
 
     public function listRefunds(string $paymentIntent): iterable
     {
-        foreach ($this->client()->refunds->all(['payment_intent' => $paymentIntent, 'limit' => 100])->autoPagingIterator() as $refund) {
-            yield $refund->toArray();
+        $parameters = ['payment_intent' => $paymentIntent, 'limit' => 100];
+        do {
+            $page = $this->client()->refunds->all($parameters);
+            foreach ($page->data as $refund) {
+                yield $refund->toArray();
+            }
+            if ($page->has_more) {
+                $parameters['starting_after'] = $this->nextCursor($page->data, $parameters['starting_after'] ?? null);
+            }
+        } while ($page->has_more);
+    }
+
+    /** @return iterable<array> */
+    public function listWebhookEvents(int $from, int $until): iterable
+    {
+        $parameters = [
+            'created' => ['gte' => $from, 'lt' => $until],
+            'types' => [...StripeWebhookIngress::CHECKOUT_EVENTS, ...StripeWebhookIngress::REFUND_EVENTS],
+            'limit' => 100,
+        ];
+        do {
+            $page = $this->client()->events->all($parameters);
+            foreach ($page->data as $event) {
+                yield $event->toArray();
+            }
+            if ($page->has_more) {
+                $parameters['starting_after'] = $this->nextCursor($page->data, $parameters['starting_after'] ?? null);
+            }
+        } while ($page->has_more);
+    }
+
+    private function nextCursor(array $objects, ?string $previous): string
+    {
+        $cursor = $objects[array_key_last($objects)]->id ?? null;
+        if (!is_string($cursor) || $cursor === $previous) {
+            throw new \LogicException('Pagination Stripe incohérente.');
         }
+
+        return $cursor;
     }
 
     private function client(): StripeClient
@@ -90,7 +131,15 @@ final class StripeCheckoutClient implements CheckoutClient, RefundClient
             throw new \LogicException('Le SDK Stripe est indisponible.');
         }
 
-        return new StripeClient($this->configuration->apiKey());
+        $key = $this->configuration->apiKey();
+        $timeout = $this->budget->timeout();
+        $http = ApiRequestor::httpClient();
+        if ($http instanceof CurlClient) {
+            $http->setConnectTimeout(min(3, $timeout));
+            $http->setTimeout($timeout);
+        }
+
+        return new StripeClient(['api_key' => $key, 'max_network_retries' => 0]);
     }
 
     private function requireSessionMode(string $sessionId): void

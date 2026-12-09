@@ -6,6 +6,7 @@
     <main class="mx-auto max-w-5xl px-6 py-16 text-zen-ink">
         <a class="underline" href="{{ path('app_admin_gift_card_index') }}">Retour aux cartes cadeaux</a>
         <h1 class="my-6 font-cormorant text-5xl">Achats de cartes cadeaux</h1>
+        <p class="mb-4"><a class="underline" href="{{ path('app_admin_stripe_webhook_index') }}">Événements Stripe</a></p>
         {% if payments %}
             <div class="overflow-x-auto">
                 <table class="w-full bg-white/70 text-left">

@@ -9,13 +9,13 @@ use App\Form\GiftCardType;
 use App\Repository\PaymentRepository;
 use App\Service\GiftCard\GiftCardService;
 use App\Service\GiftCard\Stripe\GiftCardCheckout;
+use App\Service\GiftCard\Stripe\StripeWebhookIngress;
 use App\Service\GiftCard\Stripe\StripeConfiguration;
 use Stripe\Exception\ApiErrorException;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Form\FormError;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
-use Symfony\Component\HttpKernel\Exception\ServiceUnavailableHttpException;
 use Symfony\Component\Routing\Attribute\Route;
 
 final class GiftCardController extends AbstractController
@@ -101,14 +101,14 @@ final class GiftCardController extends AbstractController
     }
 
     #[Route('/webhooks/stripe/cartes-cadeaux', name: 'app_gift_card_stripe_webhook', methods: ['POST'])]
-    public function stripeWebhook(Request $request, GiftCardCheckout $checkout): Response
+    public function stripeWebhook(Request $request, StripeWebhookIngress $ingress): Response
     {
         try {
-            $checkout->receive($request->getContent(), $request->headers->get('Stripe-Signature', ''));
+            $ingress->receive($request->getContent(), $request->headers->get('Stripe-Signature', ''));
         } catch (\InvalidArgumentException) {
             return new Response('', Response::HTTP_BAD_REQUEST);
-        } catch (ApiErrorException|\LogicException $exception) {
-            throw new ServiceUnavailableHttpException(previous: $exception);
+        } catch (\Throwable) {
+            return new Response('', Response::HTTP_SERVICE_UNAVAILABLE);
         }
 
         return new Response('', Response::HTTP_NO_CONTENT);

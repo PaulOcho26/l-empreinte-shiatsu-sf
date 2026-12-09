@@ -10,13 +10,6 @@ use App\Service\GiftCard\GiftCardDeliveryService;
 
 final class GiftCardCheckout
 {
-    private const EVENTS = [
-        'checkout.session.completed',
-        'checkout.session.async_payment_succeeded',
-        'checkout.session.async_payment_failed',
-        'checkout.session.expired',
-    ];
-
     public function __construct(
         private readonly PaymentRepository $payments,
         private readonly CheckoutClient $client,
@@ -125,20 +118,19 @@ final class GiftCardCheckout
         });
     }
 
-    public function receive(string $payload, string $signature): void
+    public function processEvent(#[\SensitiveParameter] array $event): void
     {
-        $event = $this->client->verifyEvent($payload, $signature);
         if (($event['livemode'] ?? null) !== $this->configuration->mode->isLive()) {
             throw new \InvalidArgumentException('Événement Stripe incompatible avec le mode configuré.');
         }
 
         $type = $event['type'] ?? null;
-        if (in_array($type, ['refund.created', 'refund.updated', 'refund.failed'], true)) {
+        if (in_array($type, StripeWebhookIngress::REFUND_EVENTS, true)) {
             $this->receiveRefund($event['data']['object'] ?? []);
 
             return;
         }
-        if (!in_array($type, self::EVENTS, true)) {
+        if (!in_array($type, StripeWebhookIngress::CHECKOUT_EVENTS, true)) {
             return;
         }
 

@@ -282,10 +282,8 @@ de session Checkout `completed`, `async_payment_succeeded`,
 `refund.updated`, `refund.failed`. Vérifier la réception depuis Stripe
 Workbench après réglage du filtre IP PlanetHoster.
 
-Laisser les ventes réelles fermées jusqu’à la recette de l’hébergement et
-aux prochains lots sur les remboursements hors ordre et la prise en charge
-durable des webhooks. Les tests de mode réel utilisent uniquement des
-doubles et des données fictives.
+Les tests de mode réel utilisent uniquement des doubles et des données
+fictives. Garder les ventes publiques fermées jusqu’à la recette PlanetHoster.
 
 #### Rapprochement des remboursements
 
@@ -325,14 +323,102 @@ le remboursement existant. Si Stripe ne confirme ni succès ni échec,
 vérifier le PaymentIntent dans Workbench et conserver le blocage jusqu’au
 rapprochement.
 
-La réception des webhooks reste synchrone. Une panne Stripe bloque la
-transition et la livraison concernées, et un webhook en échec doit pouvoir
-être rejoué. Les opérations effectuées directement dans Workbench peuvent
-survenir entre la dernière vérification Stripe et une utilisation ou un envoi
-local. Limiter ces interventions et examiner les conflits dans
-l’administration. Le traitement durable des événements est prévu au lot 3.
-Garder les ventes réelles fermées jusqu’à sa validation et à la recette
-PlanetHoster.
+Les opérations effectuées directement dans Workbench peuvent survenir entre
+la dernière vérification Stripe et une utilisation ou un envoi local.
+Limiter ces interventions et examiner les conflits dans l’administration.
+
+#### Webhooks asynchrones et Cron PlanetHoster
+
+Appliquer la migration `Version20261209120000` avant de redémarrer les
+processus PHP web et CLI. Le webhook répond `204` quand l’événement est déjà
+connu ou après validation en PostgreSQL. Pour les événements utiles à ce
+parcours, l’insertion du journal et du message se fait dans la même
+transaction sur la connexion Doctrine `default`. Les autres événements
+authentifiés sont enregistrés comme traités, avec seulement leur identifiant,
+leur type et le mode. Une signature invalide ou un événement d’un autre mode
+reçoit `400`. Une panne d’écriture reçoit `503` pour permettre une nouvelle
+livraison par Stripe.
+
+Conserver le Cron et les transports existants, notamment `gift_cards`, et
+ajouter un worker Cron dédié par instance Stripe, toutes les minutes. Utiliser
+le même PHP CLI, le même répertoire de déploiement, les mêmes variables
+applicatives et la même base que le worker cartes cadeaux. Utiliser un
+verrou et des logs propres à cette instance. Exemple à adapter aux chemins
+PlanetHoster, avec des répertoires de logs et de verrous privés et accessibles
+en écriture par l’utilisateur du Cron.
+
+```cron
+* * * * * cd /chemin/application && flock -n var/stripe-webhooks.lock /chemin/php bin/console --env=prod --no-debug messenger:consume stripe_webhooks --time-limit=45 --memory-limit=128M --sleep=1 >> var/log/stripe-webhooks-cron.log 2>&1
+17 3 * * * cd /chemin/application && flock -n var/stripe-prune.lock /chemin/php bin/console --env=prod --no-debug app:stripe:prune-events >> var/log/stripe-webhooks-cron.log 2>&1
+```
+
+Les deux transports Stripe désactivent `LISTEN/NOTIFY` avec
+`options.use_notify: false`. Le worker Cron utilise le polling Doctrine et
+peut reprendre un message non acquitté 15 minutes après sa prise en charge.
+Il réessaie jusqu’à cinq fois après le premier échec, avec des délais
+progressifs. Le budget des
+appels Stripe d’un message est de 35 secondes, avec 3 secondes de connexion
+et 8 secondes par appel au maximum. Le délai de 45 secondes du worker
+s’applique entre messages. Il peut dépasser cette durée pour terminer un
+traitement, notamment s’il attend PostgreSQL. Le verrou Cron évite un second
+worker planifié sur la même instance pendant ce temps. Garder les files et
+Cron test/live séparés.
+
+**Achats → Événements Stripe** montre les échecs et les événements en attente.
+Suivre la durée d’attente, les erreurs dans Stripe Workbench, la file
+`stripe_webhooks_failed` et les achats encaissés sans carte. Par exemple,
+consulter les échecs avec
+`bin/console messenger:failed:show --transport=stripe_webhooks_failed`.
+Si le worker s’arrête après l’écriture dans la file d’échec et avant la
+mise à jour du journal, le message d’origine reste disponible pour la
+redistribution Doctrine. Elle peut ajouter une seconde copie au journal
+technique des échecs. Si l’état reste en attente, **Remettre en file** devient
+disponible 30 minutes après la dernière mise en file, y compris si le message
+d’origine a disparu. Le délai repart à chaque nouvelle tentative automatique.
+Un événement en échec peut être relancé immédiatement tant que sa
+projection est conservée. Corriger la cause avant de relancer.
+Le formulaire est réservé au rôle administrateur, protégé par CSRF et
+enregistre l’identifiant du compte administratif qui a demandé le rejeu.
+Chaque rejeu crée une nouvelle génération afin qu’un ancien message ne
+reprenne pas le traitement. Utiliser le rejeu de l’administration pour ces
+événements. La commande générique `messenger:failed:retry` ne réarme pas leur
+état dans le journal. Garder les logs du Cron sous rotation.
+
+Pour récupérer les événements manquants côté application, donner à la clé
+Stripe serveur l’accès en lecture aux événements et exécuter, dans chaque
+instance concernée, la commande suivante. Elle lit les événements Stripe,
+les soumet au même journal et laisse le worker appliquer les contrôles
+métier. Elle ne débite ni ne rembourse. La fenêtre se rejoue sans réinsérer
+les événements déjà connus.
+
+```sh
+/chemin/php bin/console --env=prod --no-debug app:stripe:recover-events --hours=24
+```
+
+Stripe conserve jusqu’à 30 jours d’événements accessibles par cette API.
+En cas de limite atteinte, utiliser `--until=<timestamp Unix>` et
+`--hours=<durée>` pour fractionner la fenêtre. La commande peut aussi
+être planifiée périodiquement avec une fenêtre qui recouvre deux exécutions.
+Pour un achat plus ancien dont la session est enregistrée, utiliser
+**Rapprocher avec Stripe** dans la liste des achats. Une session ancienne
+absente de la base doit être identifiée dans Workbench avant régularisation.
+
+Le corps Stripe, sa signature, les coordonnées du client et les secrets
+Stripe ne sont pas conservés dans le journal ni envoyés au transport de
+webhooks. Le message en file contient le mode, l’identifiant de l’événement
+et sa génération. La projection conservée pour le traitement contient
+uniquement les références nécessaires, dont la clé d’achat pour Checkout.
+Elle est effacée à la réussite ou après 35 jours lors de la purge quotidienne.
+Les identifiants et états de déduplication et la file d’échec sont purgés
+après 90 jours. Les événements encore en attente à 35 jours passent à
+l’état expiré. Ils se rapprochent par achat. Les sauvegardes suivent leur
+propre rétention. Les erreurs Messenger sont résumées par un code, sans
+corps de réponse Stripe.
+
+Avant l’ouverture réelle, vérifier sur PlanetHoster que la restriction IP
+autorise la livraison Stripe sur le seul POST HTTPS du webhook, que le
+`204` correspond à une prise en charge en file et qu’un paiement de test
+produit une seule carte après consommation par les deux workers.
 
 ## 10. Tests automatisés
 
@@ -360,11 +446,11 @@ docker compose exec -T \
 ```
 
 Pour cibler les tests cartes cadeaux et la séparation PostgreSQL, ajouter
-`tests/GiftCard tests/Repository/GiftCardPaymentModeTest.php tests/Repository/GiftCardRefundReconciliationTest.php` à la commande PHPUnit.
+`tests/GiftCard tests/Repository/GiftCardPaymentModeTest.php tests/Repository/GiftCardRefundReconciliationTest.php tests/Repository/StripeWebhookInboxPersistenceTest.php` à la commande PHPUnit.
 La base de tests doit avoir les migrations appliquées.
 
-Le scénario manuel utilise une file Mailpit de test vide et exécute le
-traitement de livraison avec le client Stripe fictif dans le même processus :
+Le scénario manuel utilise des files Stripe et Mailpit de test vides et
+exécute les traitements du webhook et de livraison avec le client Stripe fictif dans le même processus :
 
     tests/manual/gift-card-mailpit.php
 

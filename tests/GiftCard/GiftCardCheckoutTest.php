@@ -113,10 +113,10 @@ final class GiftCardCheckoutTest extends TestCase
         });
         $checkout = $this->checkout($payment, $stripe, $entityManager, $bus);
 
-        $checkout->receive('payload', 'signature');
+        $checkout->processEvent($stripe->verifyEvent('payload', 'signature'));
         $code = $payment->getGiftCard()?->getCode();
-        $checkout->receive('payload', 'signature');
-        $checkout->receive('payload', 'signature');
+        $checkout->processEvent($stripe->verifyEvent('payload', 'signature'));
+        $checkout->processEvent($stripe->verifyEvent('payload', 'signature'));
 
         self::assertSame(Status::CONFIRMED, $payment->getGiftCardPaymentStatus());
         self::assertSame('pi_sample', $payment->getStripePaymentIntentId());
@@ -135,7 +135,7 @@ final class GiftCardCheckoutTest extends TestCase
         $stripe->expects(self::never())->method('retrieve');
 
         $this->expectException(\InvalidArgumentException::class);
-        $this->checkout($payment, $stripe, $this->neverPersist())->receive('payload', 'signature');
+        $this->checkout($payment, $stripe, $this->neverPersist())->processEvent($stripe->verifyEvent('payload', 'signature'));
     }
 
     #[DataProvider('unpaidEvents')]
@@ -147,7 +147,7 @@ final class GiftCardCheckoutTest extends TestCase
         $stripe->method('verifyEvent')->willReturn(self::event($type, $session));
         $stripe->method('retrieve')->willReturn($session);
 
-        $this->checkout($payment, $stripe, $this->neverPersist())->receive('payload', 'signature');
+        $this->checkout($payment, $stripe, $this->neverPersist())->processEvent($stripe->verifyEvent('payload', 'signature'));
 
         self::assertSame($expected, $payment->getGiftCardPaymentStatus());
         self::assertNull($payment->getGiftCard());
@@ -170,7 +170,7 @@ final class GiftCardCheckoutTest extends TestCase
         $stripe->method('retrieve')->willReturn(array_replace_recursive($session, $overrides));
 
         $this->expectException(\InvalidArgumentException::class);
-        $this->checkout($payment, $stripe, $this->neverPersist())->receive('payload', 'signature');
+        $this->checkout($payment, $stripe, $this->neverPersist())->processEvent($stripe->verifyEvent('payload', 'signature'));
     }
 
     public static function incorrectSessionFields(): iterable
@@ -272,7 +272,7 @@ final class GiftCardCheckoutTest extends TestCase
 
         self::assertNull($service->start(self::KEY));
         $service->cancel(self::KEY);
-        $service->receive('payload', 'signature');
+        $service->processEvent($stripe->verifyEvent('payload', 'signature'));
         self::assertSame(Status::PENDING, $payment->getGiftCardPaymentStatus());
     }
 
@@ -288,7 +288,7 @@ final class GiftCardCheckoutTest extends TestCase
         $bus = $this->createMock(MessageBusInterface::class);
         $bus->expects(self::once())->method('dispatch')->willReturnCallback(static fn (DeliverGiftCard $message) => new Envelope($message));
 
-        $this->checkout($payment, $stripe, $em, $bus, self::configuration(StripeMode::LIVE))->receive('payload', 'signature');
+        $this->checkout($payment, $stripe, $em, $bus, self::configuration(StripeMode::LIVE))->processEvent($stripe->verifyEvent('payload', 'signature'));
 
         self::assertSame(Status::CONFIRMED, $payment->getGiftCardPaymentStatus());
         self::assertNotNull($payment->getGiftCard());
@@ -305,7 +305,7 @@ final class GiftCardCheckoutTest extends TestCase
 
         $this->expectException(\InvalidArgumentException::class);
         $this->checkout($payment, $stripe, $this->neverPersist(), configuration: self::configuration(StripeMode::LIVE))
-            ->receive('payload', 'signature');
+            ->processEvent($stripe->verifyEvent('payload', 'signature'));
     }
 
     public function testFullRefundBeforeCheckoutAndLostSessionResponseNeverIssueACard(): void
@@ -327,11 +327,11 @@ final class GiftCardCheckoutTest extends TestCase
         $refundClient->expects(self::once())->method('retrieveRefund')->with('re_first')->willReturn($refund);
         $checkout = $this->checkout($payment, $stripe, $this->neverPersist(), refundClient: $refundClient);
 
-        $checkout->receive('early refund', 'signature');
+        $checkout->processEvent($stripe->verifyEvent('early refund', 'signature'));
         self::assertSame(Status::REFUNDED, $payment->getGiftCardPaymentStatus());
         self::assertSame(8550, $payment->getSucceededRefundCents());
         self::assertSame(self::SESSION, $payment->getStripeCheckoutSessionId());
-        $checkout->receive('late checkout', 'signature');
+        $checkout->processEvent($stripe->verifyEvent('late checkout', 'signature'));
         self::assertNull($payment->getGiftCard());
     }
 
@@ -368,18 +368,18 @@ final class GiftCardCheckoutTest extends TestCase
         $bus->expects(self::once())->method('dispatch')->willReturnCallback(static fn (DeliverGiftCard $message) => new Envelope($message));
         $checkout = $this->checkout($payment, $stripe, $em, $bus, refundClient: $refundClient);
 
-        $checkout->receive('checkout', 'signature');
-        $checkout->receive('early replay', 'signature');
+        $checkout->processEvent($stripe->verifyEvent('checkout', 'signature'));
+        $checkout->processEvent($stripe->verifyEvent('early replay', 'signature'));
         self::assertSame(Status::REFUND_HOLD, $payment->getGiftCardPaymentStatus());
         self::assertSame(2400, $payment->getPendingRefundCents());
         self::assertNull($payment->getGiftCard());
 
-        $checkout->receive('refund failed', 'signature');
+        $checkout->processEvent($stripe->verifyEvent('refund failed', 'signature'));
         self::assertSame(Status::CONFIRMED, $payment->getGiftCardPaymentStatus());
         self::assertSame(0, $payment->getPendingRefundCents());
         $card = $payment->getGiftCard();
         self::assertNotNull($card);
-        $checkout->receive('stale refund.created', 'signature');
+        $checkout->processEvent($stripe->verifyEvent('stale refund.created', 'signature'));
         self::assertSame($card, $payment->getGiftCard());
     }
 
@@ -394,7 +394,7 @@ final class GiftCardCheckoutTest extends TestCase
         $refundClient->method('listRefunds')->willThrowException(new \Stripe\Exception\ApiConnectionException('interrupted'));
         $this->expectException(\Stripe\Exception\ApiConnectionException::class);
 
-        $this->checkout($payment, $stripe, $this->neverPersist(), refundClient: $refundClient)->receive('checkout', 'signature');
+        $this->checkout($payment, $stripe, $this->neverPersist(), refundClient: $refundClient)->processEvent($stripe->verifyEvent('checkout', 'signature'));
     }
 
     public static function refund(string $id, int $amount, string $status, string $intent = 'pi_sample'): array

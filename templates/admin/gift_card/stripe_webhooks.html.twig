@@ -1,0 +1,48 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Événements Stripe | Administration{% endblock %}
+
+{% block body %}
+    <main class="mx-auto max-w-6xl px-6 py-16 text-zen-ink">
+        <a class="underline" href="{{ path('app_admin_gift_card_purchases') }}">Retour aux achats</a>
+        <h1 class="my-6 font-cormorant text-5xl">Événements Stripe · {{ mode }}</h1>
+        <form method="get" class="mb-5">
+            <label for="event">Identifiant Stripe</label>
+            <input id="event" name="event" type="search" value="{{ eventId }}" maxlength="255" class="rounded border px-3 py-1">
+            <button type="submit" class="underline">Rechercher</button>
+        </form>
+        {% set statuses = {pending: 'En file', failed: 'En échec', processed: 'Traité', expired: 'Expiré'} %}
+        {% set errors = {stripe_api: 'API Stripe indisponible', invalid_data: 'Données incohérentes', processing_error: 'Échec du traitement'} %}
+        {% if events %}
+            <div class="overflow-x-auto">
+                <table class="w-full bg-white/70 text-left">
+                    <thead>
+                        <tr><th scope="col" class="p-3">Événement</th><th scope="col" class="p-3">Reçu</th><th scope="col" class="p-3">État</th><th scope="col" class="p-3">Reprise</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for event in events %}
+                            <tr class="border-b border-zen-ink/10">
+                                <td class="p-3">{{ event.event_type }}<div class="break-all">{{ event.event_id }}</div></td>
+                                <td class="p-3">{{ event.received_at|date('d/m/Y à H:i') }}</td>
+                                <td class="p-3">{{ statuses[event.status] }}{% if event.last_error %}<div>{{ errors[event.last_error] }} · {{ event.failure_count }} échec(s)</div>{% endif %}</td>
+                                <td class="p-3">
+                                    {% if event.replayable %}
+                                        <form method="post" action="{{ path('app_admin_stripe_webhook_replay', {eventId: event.event_id}) }}">
+                                            <input type="hidden" name="_token" value="{{ csrf_token('stripe_webhook_' ~ mode ~ '_' ~ event.event_id) }}">
+                                            <button type="submit" class="underline">Remettre en file</button>
+                                            {% if event.status == 'pending' %}<div>En attente depuis au moins 30 minutes</div>{% endif %}
+                                        </form>
+                                    {% elseif event.generation > 0 %}
+                                        {{ event.generation }} rejeu(x)
+                                    {% endif %}
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <p>Aucun événement enregistré pour ce mode.</p>
+        {% endif %}
+    </main>
+{% endblock %}

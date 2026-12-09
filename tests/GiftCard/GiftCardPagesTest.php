@@ -133,28 +133,67 @@ final class GiftCardPagesTest extends WebTestCase
         self::assertResponseStatusCodeSame(400);
     }
 
-    public function testWebhookRequestsRetryIfTheRefundCheckIsUnavailable(): void
+    public function testWebhookAcknowledgesOnlyAfterRecordingAndQueueingTheProjection(): void
     {
         $client = self::createClient();
-        $purchase = GiftCardCheckoutTest::purchase(true);
-        $payments = $this->createStub(PaymentRepository::class);
-        $payments->method('withLockedGiftCardPurchase')->willReturnCallback(
-            static fn (string $key, StripeMode $mode, callable $operation) => $operation($purchase),
-        );
-        self::getContainer()->set(PaymentRepository::class, $payments);
         $stripe = $this->createMockForIntersectionOfInterfaces([CheckoutClient::class, RefundClient::class]);
         $session = GiftCardCheckoutTest::session('complete', 'paid');
-        $stripe->method('verifyEvent')->willReturn([
-            'livemode' => false, 'type' => 'checkout.session.completed', 'data' => ['object' => $session],
+        $session['customer_email'] = 'fixture@example.test';
+        $stripe->expects(self::once())->method('verifyEvent')->with('{}', 'fixture')->willReturn([
+            'id' => 'evt_fixture', 'livemode' => false, 'type' => 'checkout.session.completed', 'data' => ['object' => $session],
         ]);
-        $stripe->method('retrieve')->willReturn($session);
-        $stripe->expects(self::once())->method('listRefunds')->willThrowException(new \Stripe\Exception\ApiConnectionException('interrupted'));
+        $stripe->expects(self::never())->method('retrieve');
+        $stripe->expects(self::never())->method('listRefunds');
         self::getContainer()->set(CheckoutClient::class, $stripe);
+
+        $db = $this->createMock(\Doctrine\DBAL\Connection::class);
+        $db->expects(self::once())->method('transactional')->willReturnCallback(static fn (callable $work) => $work($db));
+        $db->expects(self::once())->method('executeStatement')->willReturnCallback(static function (string $sql, array $parameters): int {
+            self::assertSame('evt_fixture', $parameters['id']);
+            self::assertArrayNotHasKey('customer_email', $parameters['projection']);
+            self::assertArrayNotHasKey('payment_intent', $parameters['projection']);
+
+            return 1;
+        });
+        self::getContainer()->set('doctrine.dbal.default_connection', $db);
+        $transport = new InMemoryTransport();
+        self::getContainer()->set('messenger.transport.stripe_webhooks', $transport);
+
+        $client->request('POST', '/webhooks/stripe/cartes-cadeaux', server: ['HTTP_STRIPE_SIGNATURE' => 'fixture'], content: '{}');
+
+        self::assertResponseStatusCodeSame(204);
+        self::assertCount(1, $transport->getSent());
+        self::assertSame('evt_fixture', $transport->getSent()[0]->getMessage()->eventId);
+    }
+
+    public function testWebhookReturns503WhenInboxCannotCommit(): void
+    {
+        $client = self::createClient();
+        $stripe = $this->createMockForIntersectionOfInterfaces([CheckoutClient::class, RefundClient::class]);
+        $stripe->expects(self::once())->method('verifyEvent')->willReturn(['id' => 'evt_fixture', 'livemode' => false, 'type' => 'ignored.event']);
+        self::getContainer()->set(CheckoutClient::class, $stripe);
+        $db = $this->createMock(\Doctrine\DBAL\Connection::class);
+        $db->expects(self::once())->method('transactional')->willThrowException(new \RuntimeException('commit failed'));
+        self::getContainer()->set('doctrine.dbal.default_connection', $db);
 
         $client->request('POST', '/webhooks/stripe/cartes-cadeaux', server: ['HTTP_STRIPE_SIGNATURE' => 'fixture'], content: '{}');
 
         self::assertResponseStatusCodeSame(503);
-        self::assertNull($purchase->getGiftCard());
+    }
+
+    public function testSignedEventOfTheWrongModeDoesNotReachTheDatabase(): void
+    {
+        $client = self::createClient();
+        $stripe = $this->createMockForIntersectionOfInterfaces([CheckoutClient::class, RefundClient::class]);
+        $stripe->expects(self::once())->method('verifyEvent')->willReturn(['id' => 'evt_other', 'livemode' => true, 'type' => 'ignored.event']);
+        self::getContainer()->set(CheckoutClient::class, $stripe);
+        $db = $this->createMock(\Doctrine\DBAL\Connection::class);
+        $db->expects(self::never())->method('transactional');
+        self::getContainer()->set('doctrine.dbal.default_connection', $db);
+
+        $client->request('POST', '/webhooks/stripe/cartes-cadeaux', server: ['HTTP_STRIPE_SIGNATURE' => 'fixture'], content: '{}');
+
+        self::assertResponseStatusCodeSame(400);
     }
 
     public function testDeliveryMessageIsRoutedToTheDedicatedMessengerQueue(): void

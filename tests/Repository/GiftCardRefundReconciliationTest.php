@@ -4,10 +4,13 @@ namespace App\Tests\Repository;
 
 use App\Entity\Payment;
 use App\Enum\StripeMode;
+use App\Message\ProcessStripeWebhook;
 use App\Repository\PaymentRepository;
 use App\Service\GiftCard\Stripe\CheckoutClient;
 use App\Service\GiftCard\Stripe\GiftCardCheckout;
 use App\Service\GiftCard\Stripe\RefundClient;
+use App\Service\GiftCard\Stripe\StripeWebhookHandler;
+use App\Service\GiftCard\Stripe\StripeWebhookIngress;
 use App\Tests\GiftCard\GiftCardCheckoutTest;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
@@ -65,21 +68,21 @@ final class GiftCardRefundReconciliationTest extends KernelTestCase
         $stripe->method('retrieveRefund')->willReturn($pending, $failed);
         $checkout = self::getContainer()->get(GiftCardCheckout::class);
 
-        $checkout->receive('early refund', 'ignored by fixture');
-        $checkout->receive('late checkout', 'ignored by fixture');
+        $checkout->processEvent($stripe->verifyEvent('early refund', 'ignored by fixture'));
+        $checkout->processEvent($stripe->verifyEvent('late checkout', 'ignored by fixture'));
         self::assertSame('REFUND_HOLD', $this->paymentRow()['status']);
         self::assertNull($this->paymentRow()['gift_card_id']);
         self::assertSame(0, $this->queuedDeliveries());
         $this->em->clear();
 
-        $checkout->receive('refund failed', 'ignored by fixture');
+        $checkout->processEvent($stripe->verifyEvent('refund failed', 'ignored by fixture'));
         $first = $this->paymentRow();
         self::assertSame('CONFIRMED', $first['status']);
         self::assertNotNull($first['gift_card_id']);
         self::assertSame(1, $this->queuedDeliveries());
         $this->em->clear();
 
-        $checkout->receive('checkout replay', 'ignored by fixture');
+        $checkout->processEvent($stripe->verifyEvent('checkout replay', 'ignored by fixture'));
         self::assertSame($first['gift_card_id'], $this->paymentRow()['gift_card_id']);
         self::assertSame(1, $this->queuedDeliveries());
     }
@@ -94,7 +97,7 @@ final class GiftCardRefundReconciliationTest extends KernelTestCase
         $checkout = self::getContainer()->get(GiftCardCheckout::class);
 
         try {
-            $checkout->receive('checkout', 'ignored by fixture');
+            $checkout->processEvent($stripe->verifyEvent('checkout', 'ignored by fixture'));
             self::fail('L’interruption doit remonter au webhook.');
         } catch (ApiConnectionException) {
             $row = $this->paymentRow();
@@ -103,6 +106,75 @@ final class GiftCardRefundReconciliationTest extends KernelTestCase
             self::assertNull($row['gift_card_id']);
             self::assertSame(0, $this->queuedDeliveries());
         }
+    }
+
+    public function testWebhookRollsBackPaymentCardAndDeliveryBeforeCommitThenResumesWithoutDuplicates(): void
+    {
+        $this->db->beginTransaction();
+        $session = $this->reserve();
+        $stripe = $this->stripe($session);
+        $stripe->expects(self::exactly(2))->method('listRefunds')->with($this->intent)->willReturn([]);
+        $eventId = 'evt_'.$this->key;
+        $event = $this->event('checkout.session.completed', $session) + ['id' => $eventId];
+        $container = self::getContainer();
+        self::assertTrue($container->get(StripeWebhookIngress::class)->recordAuthenticated($event));
+        $handler = $container->get(StripeWebhookHandler::class);
+        $message = new ProcessStripeWebhook(StripeMode::TEST, $eventId, 0);
+        $rolledBackCardId = null;
+
+        try {
+            $this->db->transactional(function () use ($handler, $message, $eventId, &$rolledBackCardId): void {
+                $handler($message);
+                $row = $this->paymentRow();
+                self::assertSame('CONFIRMED', $row['status']);
+                self::assertSame($this->intent, $row['stripe_payment_intent_id']);
+                $rolledBackCardId = $row['gift_card_id'];
+                self::assertNotNull($rolledBackCardId);
+                self::assertSame(1, $this->cardRows('gift_card', 'id', $rolledBackCardId));
+                self::assertSame(1, $this->cardRows('gift_card_delivery', 'card_id', $rolledBackCardId));
+                self::assertSame(1, $this->queuedDeliveries());
+                self::assertSame('processed', $this->inboxStatus($eventId));
+
+                throw new \RuntimeException('interruption before commit');
+            });
+            self::fail('L’interruption doit provoquer un rollback.');
+        } catch (\RuntimeException $exception) {
+            self::assertSame('interruption before commit', $exception->getMessage());
+        }
+
+        $row = $this->paymentRow();
+        self::assertSame('PENDING', $row['status']);
+        self::assertNull($row['stripe_checkout_session_id']);
+        self::assertNull($row['stripe_payment_intent_id']);
+        self::assertNull($row['gift_card_id']);
+        self::assertSame('pending', $this->inboxStatus($eventId));
+        self::assertSame(0, $this->cardRows('gift_card', 'id', $rolledBackCardId));
+        self::assertSame(0, $this->cardRows('gift_card_delivery', 'card_id', $rolledBackCardId));
+        self::assertSame(0, $this->queuedDeliveries());
+
+        $this->em->clear();
+        $handler($message);
+        $cardId = $this->paymentRow()['gift_card_id'];
+        self::assertNotNull($cardId);
+        $this->em->clear();
+        $handler($message);
+
+        self::assertSame('CONFIRMED', $this->paymentRow()['status']);
+        self::assertSame($cardId, $this->paymentRow()['gift_card_id']);
+        self::assertSame('processed', $this->inboxStatus($eventId));
+        self::assertSame(1, $this->cardRows('gift_card', 'id', $cardId));
+        self::assertSame(1, $this->cardRows('gift_card_delivery', 'card_id', $cardId));
+        self::assertSame(1, $this->queuedDeliveries());
+    }
+
+    private function inboxStatus(string $eventId): string
+    {
+        return $this->db->fetchOne("SELECT status FROM stripe_webhook_event WHERE mode = 'test' AND event_id = ?", [$eventId]);
+    }
+
+    private function cardRows(string $table, string $column, int $id): int
+    {
+        return (int) $this->db->fetchOne("SELECT COUNT(*) FROM $table WHERE $column = ?", [$id]);
     }
 
     public function testConcurrentWriterCannotAcquireThePurchaseLock(): void

@@ -15,6 +15,21 @@ framework:
                     max_retries: 3
                     delay: 1000
                     multiplier: 2
+            stripe_webhooks:
+                dsn: 'doctrine://default?queue_name=stripe_webhooks&auto_setup=0&redeliver_timeout=900'
+                options:
+                    use_notify: false
+                failure_transport: stripe_webhooks_failed
+                retry_strategy:
+                    max_retries: 5
+                    delay: 60000
+                    multiplier: 2
+                    max_delay: 900000
+                    jitter: 0.1
+            stripe_webhooks_failed:
+                dsn: 'doctrine://default?queue_name=stripe_webhooks_failed&auto_setup=0'
+                options:
+                    use_notify: false
             failed: 'doctrine://default?queue_name=failed'
             # sync: 'sync://'
 
@@ -25,6 +40,7 @@ framework:
 
         routing:
             App\Message\DeliverGiftCard: gift_cards
+            App\Message\ProcessStripeWebhook: stripe_webhooks
             Symfony\Component\Mailer\Messenger\SendEmailMessage: async
             Symfony\Component\Notifier\Message\ChatMessage: async
             Symfony\Component\Notifier\Message\SmsMessage: async

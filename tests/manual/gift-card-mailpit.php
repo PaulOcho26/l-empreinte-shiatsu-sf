@@ -16,6 +16,9 @@ use App\Service\GiftCard\GiftCardDeliveryService;
 use App\Service\GiftCard\GiftCardService;
 use App\Service\GiftCard\Stripe\CheckoutClient;
 use App\Service\GiftCard\Stripe\GiftCardCheckout;
+use App\Service\GiftCard\Stripe\StripeWebhookIngress;
+use App\Service\GiftCard\Stripe\StripeWebhookHandler;
+use App\Message\ProcessStripeWebhook;
 use App\Service\GiftCard\Stripe\StripeCheckoutClient;
 use App\Service\GiftCard\Stripe\StripeConfiguration;
 use Symfony\Component\Dotenv\Dotenv;
@@ -197,8 +200,18 @@ $payload = json_encode([
 ], JSON_THROW_ON_ERROR);
 $timestamp = time();
 $signature = 't='.$timestamp.',v1='.hash_hmac('sha256', $timestamp.'.'.$payload, $signingSecret);
-$checkout->receive($payload, $signature);
-$checkout->receive($payload, $signature);
+$ingress = $container->get(StripeWebhookIngress::class);
+$ingress->receive($payload, $signature);
+$ingress->receive($payload, $signature);
+$events = $container->get('messenger.transport.stripe_webhooks');
+foreach ($events->get() as $envelope) {
+    $message = $envelope->getMessage();
+    if (!$message instanceof ProcessStripeWebhook || $message->eventId !== 'evt_mailpit'.$key) {
+        throw new RuntimeException('Utilisez une file Stripe de test vide.');
+    }
+    ($container->get(StripeWebhookHandler::class))($message);
+    $events->ack($envelope);
+}
 
 // Use the same fake Stripe client for the handler and the actual local Mailpit transport.
 $receiver = $container->get('messenger.transport.gift_cards');

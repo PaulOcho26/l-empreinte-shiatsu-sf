@@ -19,7 +19,6 @@ use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
-use Symfony\Component\HttpKernel\Exception\ServiceUnavailableHttpException;
 use Stripe\Exception\ApiErrorException;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
@@ -87,7 +86,9 @@ final class GiftCardAdminController extends AbstractController
         try {
             $status = $giftCards->consume($card, $this->getUser()->getUserIdentifier());
         } catch (ApiErrorException|\LogicException) {
-            throw new ServiceUnavailableHttpException(message: 'Impossible de vérifier le paiement. La carte n’a pas été utilisée.');
+            $this->addFlash('error', 'Vérification Stripe indisponible. La carte n’a pas été utilisée.');
+
+            return $this->redirectToRoute('app_admin_gift_card_show', ['id' => $card->getId()], Response::HTTP_SEE_OTHER);
         }
         $message = match ($status) {
             null => throw $this->createNotFoundException(),
@@ -121,7 +122,9 @@ final class GiftCardAdminController extends AbstractController
         try {
             $result = $refunds->request($card, $this->getUser()->getUserIdentifier());
         } catch (ApiErrorException|\LogicException) {
-            throw new ServiceUnavailableHttpException(message: 'Impossible de vérifier le paiement auprès de Stripe.');
+            $this->addFlash('error', 'Vérification Stripe indisponible. Consultez l’état du remboursement avant de réessayer.');
+
+            return $this->redirectToRoute('app_admin_gift_card_show', ['id' => $card->getId()], Response::HTTP_SEE_OTHER);
         }
         $message = match ($result) {
             GiftCardRefundResult::CONFIRMED => 'Stripe a confirmé le remboursement.',
@@ -150,7 +153,9 @@ final class GiftCardAdminController extends AbstractController
         try {
             $reconciled = $checkout->reconcilePurchase($payment->getGiftCardRequestKey());
         } catch (ApiErrorException|\LogicException) {
-            throw new ServiceUnavailableHttpException(message: 'Le rapprochement Stripe est temporairement indisponible.');
+            $this->addFlash('error', 'Rapprochement Stripe indisponible. Réessayez lorsque Stripe répond de nouveau.');
+
+            return $this->redirectToRoute('app_admin_gift_card_purchases', status: Response::HTTP_SEE_OTHER);
         }
         $this->addFlash('info', $reconciled ? 'Le paiement a été rapproché avec Stripe.' : 'Aucun paiement encaissé à rapprocher.');
 
