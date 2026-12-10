@@ -1,0 +1,10 @@
+framework:
+    rate_limiter:
+        gift_card_withdrawal_ip:
+            policy: sliding_window
+            limit: 10
+            interval: '1 hour'
+        gift_card_withdrawal_email:
+            policy: sliding_window
+            limit: 3
+            interval: '1 hour'

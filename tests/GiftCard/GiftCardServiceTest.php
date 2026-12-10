@@ -18,6 +18,8 @@ use Symfony\Component\Validator\Validation;
 
 final class GiftCardServiceTest extends TestCase
 {
+    private const TERMS = 'Conditions générales de vente de test.';
+
     private const REQUEST_KEY = '0123456789abcdef0123456789abcdef';
 
     #[DataProvider('validAmounts')]
@@ -37,12 +39,14 @@ final class GiftCardServiceTest extends TestCase
                 'purchaserEmail' => 'acheteur@example.com',
                 'recipientName' => 'Éléonore & Louis',
                 'message' => 'Un moment pour vous deux.',
+                'termsText' => self::TERMS,
+                'termsVersion' => hash('sha256', self::TERMS),
             ],
             StripeMode::TEST,
             true,
         )->willReturn(true);
 
-        $this->service($entityManager, $payments)->registerPendingPurchase($draft, self::REQUEST_KEY);
+        $this->service($entityManager, $payments)->registerPendingPurchase($draft, self::REQUEST_KEY, self::TERMS);
 
         self::assertNull($draft->getId());
         self::assertNull($draft->getCode());
@@ -64,7 +68,7 @@ final class GiftCardServiceTest extends TestCase
         $this->expectException(ValidationFailedException::class);
 
         $this->service($this->createStub(EntityManagerInterface::class), $payments)
-            ->registerPendingPurchase($this->newCard($amount), self::REQUEST_KEY);
+            ->registerPendingPurchase($this->newCard($amount), self::REQUEST_KEY, self::TERMS);
     }
 
     #[DataProvider('outOfBoundsAmounts')]
@@ -76,7 +80,7 @@ final class GiftCardServiceTest extends TestCase
         $this->expectExceptionMessage('entre 0,50 € et 1000,00 €');
 
         $this->service($this->createStub(EntityManagerInterface::class), $payments)
-            ->registerPendingPurchase($this->newCard($amount), self::REQUEST_KEY);
+            ->registerPendingPurchase($this->newCard($amount), self::REQUEST_KEY, self::TERMS);
     }
 
     public static function outOfBoundsAmounts(): iterable

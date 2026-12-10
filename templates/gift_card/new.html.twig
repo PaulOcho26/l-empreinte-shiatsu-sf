@@ -7,7 +7,7 @@
         <h1 class="mb-3 font-cormorant text-5xl">Offrir une carte cadeau</h1>
         <p class="mb-8">Choisissez le montant et personnalisez votre carte. Le PDF sera envoyé par e-mail après confirmation du paiement.</p>
 
-        {% if acceptsNewPurchases or form.vars.submitted %}
+        {% if form is not null and (acceptsNewPurchases or form.vars.submitted) %}
         {{ form_start(form, {attr: {'data-turbo': 'false', class: 'space-y-5 rounded-lg border border-zen-ink/20 bg-white/70 p-6'}}) }}
             {{ form_errors(form) }}
             {% for field in [form.amount, form.purchaserName, form.purchaserEmail, form.recipientName, form.message] %}
@@ -17,7 +17,19 @@
                     {{ form_errors(field) }}
                 </div>
             {% endfor %}
-            <button type="submit" class="rounded bg-zen-forest px-5 py-3 font-semibold text-white">Payer avec Stripe{{ stripeMode.value == 'test' ? ' en mode test' : '' }}</button>
+            <div class="space-y-2">
+                <details class="rounded border border-zen-ink/20 p-4">
+                    <summary class="cursor-pointer font-semibold">
+                        Conditions générales de vente
+                    </summary>
+                    <div class="mt-4 whitespace-pre-wrap text-sm">{{ terms }}</div>
+                </details>
+                {{ form_errors(form.termsVersion) }}
+                {{ form_widget(form.termsAccepted) }}
+                {{ form_label(form.termsAccepted) }}
+                {{ form_errors(form.termsAccepted) }}
+            </div>
+            <button type="submit" class="rounded bg-zen-forest px-5 py-3 font-semibold text-white">Commander et payer avec Stripe{{ stripeMode.value == 'test' ? ' en mode test' : '' }}</button>
         {{ form_end(form) }}
         {% else %}
             <p>Les nouveaux achats de cartes cadeaux sont temporairement indisponibles.</p>

@@ -1,0 +1,22 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Droit de rétractation | L’Empreinte{% endblock %}
+
+{% block body %}
+<main class="mx-auto max-w-2xl px-6 py-16">
+    <h1 class="mb-6 font-cormorant text-4xl">Exercer mon droit de rétractation</h1>
+    <p class="mb-6">Identifiez votre achat de carte cadeau. Aucun motif de rétractation n’est exigé.</p>
+    {{ form_start(form, {attr: {'data-turbo': 'false', class: 'space-y-5'}}) }}
+        {{ form_errors(form) }}
+        {% for field in [form.name, form.email, form.reference] %}
+            <div>
+                {{ form_label(field, null, {label_attr: {class: 'mb-1 block font-semibold'}}) }}
+                {{ form_widget(field, {attr: {class: 'w-full rounded border border-zen-ink/30 bg-white px-3 py-2'}}) }}
+                {{ form_errors(field) }}
+            </div>
+        {% endfor %}
+        <p class="text-sm">Si vous ne retrouvez pas votre référence, indiquez la date, le montant ou toute information permettant d’identifier votre achat.</p>
+        <button type="submit" class="rounded bg-zen-forest px-5 py-3 text-white">Continuer</button>
+    {{ form_end(form) }}
+</main>
+{% endblock %}

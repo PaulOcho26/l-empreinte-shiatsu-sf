@@ -171,6 +171,11 @@
             </div>
 
             {% block body %}{% endblock %}
+            {% if gift_cards_only or app.request.attributes.get('_route') starts with 'app_gift_card_' %}
+                <footer class="mx-auto max-w-2xl px-6 py-8 text-sm">
+                    <a class="underline" href="{{ path('app_gift_card_withdrawal') }}">Exercer mon droit de rétractation</a>
+                </footer>
+            {% endif %}
         </div>
 
         <script>

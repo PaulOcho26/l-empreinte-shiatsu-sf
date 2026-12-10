@@ -182,7 +182,7 @@ $client = new class($session, new StripeCheckoutClient(new StripeConfiguration('
 };
 
 $container->set(CheckoutClient::class, $client);
-$container->get(GiftCardService::class)->registerPendingPurchase($draft, $key);
+$container->get(GiftCardService::class)->registerPendingPurchase($draft, $key, 'Conditions de vente de test.');
 $payment = $payments->findOneBy(['giftCardRequestKey' => $key]);
 if (!$payment instanceof Payment || $payment->getGiftCardPaymentStatus() !== GiftCardPaymentStatus::PENDING
     || $payment->getGiftCard() !== null) {

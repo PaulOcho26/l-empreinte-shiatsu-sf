@@ -27,12 +27,28 @@ final class GiftCardPaymentModeTest extends KernelTestCase
                 'purchaserEmail' => 'buyer@example.test',
                 'recipientName' => 'Bénéficiaire',
                 'message' => null,
+                'termsText' => 'Conditions générales de vente acceptées.',
+                'termsVersion' => hash('sha256', 'Conditions générales de vente acceptées.'),
             ];
             $reserve = static fn (string $key, StripeMode $mode, bool $enabled): bool =>
                 $payments->reserveGiftCardPurchase($key, 2500, '25.00', null, $details, $mode, $enabled);
 
             self::assertTrue($reserve($testKey, StripeMode::TEST, true));
             self::assertTrue($reserve($testKey, StripeMode::TEST, true));
+            $saved = $payments->findOneBy(['giftCardRequestKey' => $testKey]);
+            self::assertNotNull($saved);
+            self::assertEquals($details, $saved->getGiftCardDetails());
+
+            $changed = $details;
+            $changed['termsText'] = 'Nouvelles conditions.';
+            $changed['termsVersion'] = hash('sha256', $changed['termsText']);
+
+            self::assertFalse($payments->reserveGiftCardPurchase(
+                $testKey, 2500, '25.00', null, $changed, StripeMode::TEST, true,
+            ));
+            $em->refresh($saved);
+            self::assertEquals($details, $saved->getGiftCardDetails());
+
             self::assertFalse($reserve($testKey, StripeMode::LIVE, true));
             self::assertFalse($reserve($liveKey, StripeMode::LIVE, false));
             self::assertNull($payments->findOneBy(['giftCardRequestKey' => $liveKey]));

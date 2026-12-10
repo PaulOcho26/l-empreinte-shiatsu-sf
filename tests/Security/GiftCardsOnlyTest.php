@@ -22,6 +22,15 @@ final class GiftCardsOnlyTest extends WebTestCase
             $client->request('GET', '/cartes-cadeaux');
             self::assertResponseIsSuccessful();
 
+            $client->request('GET', '/cartes-cadeaux/retractation');
+            self::assertResponseIsSuccessful();
+
+            $client->request('GET', '/admin/cartes-cadeaux/retractations');
+            self::assertTrue(
+                $client->getResponse()->isRedirect()
+                || $client->getResponse()->getStatusCode() === 403
+            );
+
             $client->request('GET', '/login');
             self::assertResponseIsSuccessful();
 

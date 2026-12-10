@@ -4,7 +4,9 @@ namespace App\Form;
 
 use App\Entity\GiftCard;
 use Symfony\Component\Form\AbstractType;
+use Symfony\Component\Form\Extension\Core\Type\CheckboxType;
 use Symfony\Component\Form\Extension\Core\Type\EmailType;
+use Symfony\Component\Validator\Constraints\IsTrue;
 use Symfony\Component\Form\Extension\Core\Type\HiddenType;
 use Symfony\Component\Form\Extension\Core\Type\TextareaType;
 use Symfony\Component\Form\Extension\Core\Type\TextType;
@@ -19,6 +21,25 @@ final class GiftCardType extends AbstractType
             ->add('requestKey', HiddenType::class, [
                 'mapped' => false,
                 'data' => $options['request_key'],
+            ])
+            ->add('termsVersion', HiddenType::class, [
+                'mapped' => false,
+                'data' => $options['terms_version'],
+                'constraints' => [
+                    new \Symfony\Component\Validator\Constraints\NotBlank(),
+                    new \Symfony\Component\Validator\Constraints\EqualTo(
+                        value: $options['terms_version'],
+                        message: 'Les conditions de vente ont changé. Veuillez les relire.',
+                    ),
+                ],
+            ])
+            ->add('termsAccepted', CheckboxType::class, [
+                'mapped' => false,
+                'required' => true,
+                'label' => 'J’ai lu et j’accepte les conditions générales de vente.',
+                'constraints' => [
+                    new IsTrue(message: 'Vous devez accepter les conditions générales de vente.'),
+                ],
             ])
             ->add('amount', TextType::class, [
                 'label' => 'Montant en euros',
@@ -47,5 +68,7 @@ final class GiftCardType extends AbstractType
     {
         $resolver->setDefaults(['data_class' => GiftCard::class, 'request_key' => null]);
         $resolver->setAllowedTypes('request_key', ['null', 'string']);
+        $resolver->setRequired('terms_version');
+        $resolver->setAllowedTypes('terms_version', 'string');
     }
 }

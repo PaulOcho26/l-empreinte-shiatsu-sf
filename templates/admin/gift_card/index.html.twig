@@ -7,6 +7,9 @@
         {% if not gift_cards_only %}<a class="underline" href="{{ path('app_admin_dashboard') }}">Retour au tableau de bord</a>{% endif %}
         <h1 class="my-6 font-cormorant text-5xl">Cartes cadeaux</h1>
         <p class="mb-4"><a class="underline" href="{{ path('app_admin_gift_card_purchases') }}">Suivre les achats et paiements</a></p>
+        <p class="mb-4">
+            <a class="underline" href="{{ path('app_admin_gift_card_withdrawal_index') }}">Gérer les rétractations</a>
+        </p>
         <form method="get" action="{{ path('app_admin_gift_card_index') }}" class="mb-8">
             <label for="code" class="mb-1 block font-semibold">Code de la carte</label>
             <input id="code" name="code" value="{{ code }}" maxlength="50" class="rounded border border-zen-ink/30 bg-white px-3 py-2">

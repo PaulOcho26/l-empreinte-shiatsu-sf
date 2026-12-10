@@ -20,7 +20,11 @@ use Symfony\Component\Routing\Attribute\Route;
 
 final class GiftCardController extends AbstractController
 {
-    public function __construct(private readonly StripeConfiguration $stripe)
+    public function __construct(
+        private readonly StripeConfiguration $stripe,
+        #[\Symfony\Component\DependencyInjection\Attribute\Autowire('%env(default::GIFT_CARD_LIVE_TERMS_FILE)%')]
+        private readonly ?string $liveTermsFile = null,
+    )
     {
     }
 
@@ -36,7 +40,34 @@ final class GiftCardController extends AbstractController
             $card->setPurchaserEmail($user->getEmail());
         }
 
+        $live = $this->stripe->mode->value === 'live';
+        $termsFile = $this->getParameter('kernel.project_dir')
+            .'/docs/cartes-cadeaux/'
+            .($live ? 'cgv-publiees.txt' : 'cgv-projet.txt');
+
+        if ($live && $this->liveTermsFile) {
+            $termsFile = $this->liveTermsFile;
+        }
+
+        $terms = is_readable($termsFile)
+            ? file_get_contents($termsFile)
+            : false;
+
+        if ($live && ($terms === false || trim($terms) === '')) {
+            return $this->render('gift_card/new.html.twig', [
+                'form' => null,
+                'terms' => '',
+                'stripeMode' => $this->stripe->mode,
+                'acceptsNewPurchases' => false,
+            ], new Response(status: $request->isMethod('POST') ? 503 : 200));
+        }
+        if ($terms === false || trim($terms) === '') {
+            throw new \RuntimeException('Les conditions de vente sont indisponibles.');
+        }
+        $termsVersion = hash('sha256', $terms);
+
         $form = $this->createForm(GiftCardType::class, $card, [
+            'terms_version' => $termsVersion,
             'request_key' => $request->isMethod('GET') ? bin2hex(random_bytes(16)) : null,
         ]);
         $form->handleRequest($request);
@@ -44,7 +75,7 @@ final class GiftCardController extends AbstractController
         if ($form->isSubmitted() && $form->isValid()) {
             try {
                 $key = (string) $form->get('requestKey')->getData();
-                $giftCards->registerPendingPurchase($card, $key);
+                $giftCards->registerPendingPurchase($card, $key, $terms);
                 $url = $checkout->start($key);
 
                 return $url === null
@@ -59,6 +90,7 @@ final class GiftCardController extends AbstractController
 
         return $this->render('gift_card/new.html.twig', [
             'form' => $form,
+            'terms' => $terms,
             'stripeMode' => $this->stripe->mode,
             'acceptsNewPurchases' => $this->stripe->acceptsNewPurchases(),
         ]);

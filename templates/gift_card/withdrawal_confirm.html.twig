@@ -1,0 +1,24 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Confirmer la rétractation | L’Empreinte{% endblock %}
+
+{% block body %}
+<main class="mx-auto max-w-2xl px-6 py-16">
+    <h1 class="mb-6 font-cormorant text-4xl">Confirmer ma rétractation</h1>
+    <p class="mb-6">Je déclare exercer mon droit de rétractation concernant l’achat identifié ci-dessous.</p>
+    <dl class="mb-6 space-y-3 break-words">
+        <dt class="font-semibold">Nom</dt>
+        <dd>{{ draft.name }}</dd>
+        <dt class="font-semibold">Adresse e-mail</dt>
+        <dd>{{ draft.email }}</dd>
+        <dt class="font-semibold">Achat concerné</dt>
+        <dd>{{ draft.reference }}</dd>
+    </dl>
+    <form method="post" data-turbo="false" action="{{ path('app_gift_card_withdrawal') }}">
+        <input type="hidden" name="step" value="confirm">
+        <input type="hidden" name="_token" value="{{ csrf_token('withdrawal_' ~ draft.id) }}">
+        <button type="submit" class="rounded bg-zen-forest px-5 py-3 text-white">Confirmer la rétractation</button>
+    </form>
+    <p class="mt-4"><a class="underline" href="{{ path('app_gift_card_withdrawal') }}">Modifier mes informations</a></p>
+</main>
+{% endblock %}

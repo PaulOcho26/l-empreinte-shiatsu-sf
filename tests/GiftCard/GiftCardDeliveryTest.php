@@ -73,15 +73,27 @@ final class GiftCardDeliveryTest extends TestCase
         [$payment, $card, $delivery] = $this->confirmedPurchase();
         $message = new DeliverGiftCard($payment->getGiftCardRequestKey());
         $transport = $this->createMock(TransportInterface::class);
+        $terms = 'Conditions générales de vente acceptées lors de l’achat.';
+        $details = $payment->getGiftCardDetails();
+        $details['termsText'] = $terms;
+        $details['termsVersion'] = hash('sha256', $terms);
+        (new \ReflectionProperty(Payment::class, 'giftCardDetails'))->setValue($payment, $details);
+
         $attempt = 0;
         $original = null;
         $transport->expects(self::exactly(2))->method('send')->willReturnCallback(
-            static function (TemplatedEmail $email) use (&$attempt, &$original, $delivery): SentMessage {
+            static function (TemplatedEmail $email) use (&$attempt, &$original, $delivery, $terms): SentMessage {
                 self::assertSame(Status::COMPLETED, $delivery->getGenerationStatus());
                 self::assertSame('cadeaux@envoi.example.test', $email->getFrom()[0]->getAddress());
                 self::assertSame('L’Empreinte – Sandrine Tribhou', $email->getFrom()[0]->getName());
                 self::assertSame('cadeaux@envoi.example.test', Envelope::create($email)->getSender()->getAddress());
                 self::assertSame(['gift-card-123@envoi.example.test'], $email->getHeaders()->get('Message-ID')->getBody());
+                self::assertCount(2, $email->getAttachments());
+                self::assertSame(
+                    'conditions-generales-de-vente.txt',
+                    $email->getAttachments()[1]->getFilename(),
+                );
+                self::assertSame($terms, $email->getAttachments()[1]->getBody());
                 if (++$attempt === 1) {
                     $original = $email->getAttachments()[0]->getBody();
 

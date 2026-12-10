@@ -1,0 +1,55 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Rétractations | Administration{% endblock %}
+
+{% block body %}
+<main class="mx-auto max-w-5xl px-6 py-16">
+    <a class="underline" href="{{ path('app_admin_gift_card_index') }}">Retour aux cartes cadeaux</a>
+    <h1 class="my-6 font-cormorant text-5xl">Rétractations</h1>
+    <p class="mb-6">Les déclarations à traiter apparaissent en premier. Vérifiez l’achat avant tout remboursement.</p>
+
+    {% for item in withdrawals %}
+        <article class="mb-6 space-y-3 rounded border border-zen-ink/20 bg-white/70 p-6 break-words">
+            <h2 class="text-xl font-semibold">{{ item.purchaser_name }}</h2>
+            <p>{{ item.purchaser_email }}</p>
+            <p>Reçue le {{ item.received_at|date('d/m/Y à H:i:s', 'Europe/Paris') }}</p>
+            <p>Référence : {{ item.id }}</p>
+            <p>Achat concerné : {{ item.contract_reference }}</p>
+            <p>Accusé de réception : {{ item.acknowledged_at ? 'Envoyé' : 'En attente' }}</p>
+            <p>Notification professionnelle : {{ item.merchant_notified_at ? 'Envoyée' : 'En attente' }}</p>
+
+            {% if item.processed_at %}
+                <p class="font-semibold">Traitée le {{ item.processed_at|date('d/m/Y à H:i', 'Europe/Paris') }}</p>
+                <p>Par : {{ item.processed_by }}</p>
+                <p>{{ item.processing_note }}</p>
+            {% else %}
+                <p class="font-semibold">À traiter</p>
+                <a class="underline" href="{{ path('app_admin_gift_card_purchases') }}">Retrouver l’achat</a>
+                <form method="post" data-turbo="false"
+                      action="{{ path('app_admin_gift_card_withdrawal_process', {id: item.id}) }}"
+                      class="space-y-3">
+                    <input type="hidden" name="_token" value="{{ csrf_token('process_withdrawal_' ~ item.id) }}">
+                    <label class="block" for="note-{{ item.id }}">Traitement effectué</label>
+                    <textarea id="note-{{ item.id }}" name="note" required maxlength="1000"
+                              class="w-full rounded border border-zen-ink/30 bg-white p-3"></textarea>
+                    <button class="rounded bg-zen-forest px-4 py-2 text-white">Marquer comme traitée</button>
+                </form>
+            {% endif %}
+        </article>
+    {% else %}
+        <p>Aucune déclaration de rétractation.</p>
+    {% endfor %}
+
+    {% if lastPage > 1 %}
+        <nav class="mt-5 flex gap-4" aria-label="Pagination">
+            {% if page > 1 %}
+                <a class="underline" href="{{ path('app_admin_gift_card_withdrawal_index', {page: page - 1}) }}">Précédente</a>
+            {% endif %}
+            <span>Page {{ page }} sur {{ lastPage }}</span>
+            {% if page < lastPage %}
+                <a class="underline" href="{{ path('app_admin_gift_card_withdrawal_index', {page: page + 1}) }}">Suivante</a>
+            {% endif %}
+        </nav>
+    {% endif %}
+</main>
+{% endblock %}

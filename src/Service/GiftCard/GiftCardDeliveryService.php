@@ -127,14 +127,14 @@ final class GiftCardDeliveryService
             return null;
         });
 
-        $this->process($message, function (GiftCard $card, GiftCardDelivery $delivery): ?\Throwable {
+        $this->process($message, function (GiftCard $card, GiftCardDelivery $delivery, Payment $payment): ?\Throwable {
             if ($delivery->getSendStatus() === DeliveryStatus::COMPLETED) {
                 return null;
             }
 
             try {
                 $delivery->clearRetryQueued();
-                $this->send($card, $delivery);
+                $this->send($card, $delivery, $payment);
                 $delivery->recordSent();
             } catch (\Throwable $failure) {
                 $delivery->recordSendFailure();
@@ -183,7 +183,7 @@ final class GiftCardDeliveryService
                 return new \RuntimeException('Livraison suspendue pendant le remboursement.');
             }
 
-            return $phase($card, $delivery);
+            return $phase($card, $delivery, $payment);
         });
 
         if ($failure !== null) {
@@ -214,7 +214,7 @@ final class GiftCardDeliveryService
         return $this->entityManager->find(GiftCardDelivery::class, ['card' => $card->getId()]);
     }
 
-    private function send(GiftCard $card, GiftCardDelivery $delivery): void
+    private function send(GiftCard $card, GiftCardDelivery $delivery, Payment $payment): void
     {
         if (strtolower((string) parse_url($this->mailerDsn, PHP_URL_SCHEME)) === 'null') {
             throw new \RuntimeException('Le transport e-mail des cartes cadeaux est désactivé.');
@@ -233,6 +233,11 @@ final class GiftCardDeliveryService
                 'recipientName' => $card->getRecipientName(),
             ])
             ->attach($pdf, 'carte-cadeau-l-empreinte.pdf', 'application/pdf');
+        $terms = $payment->getGiftCardDetails()['termsText'] ?? null;
+        if (is_string($terms) && $terms !== '') {
+            $email->attach($terms, 'conditions-generales-de-vente.txt', 'text/plain; charset=UTF-8');
+        }
+
         $email->getHeaders()->addIdHeader('Message-ID', sprintf('gift-card-%d@%s', $card->getId(), $domain));
 
         // The Messenger worker sends synchronously so we record transport acceptance.

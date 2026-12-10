@@ -23,11 +23,12 @@ final class GiftCardPagesTest extends WebTestCase
         self::assertSelectorTextContains('h1', 'Offrir une carte cadeau');
         self::assertSelectorExists('input[name="gift_card[_token]"]');
 
-        $form = $crawler->selectButton('Payer avec Stripe en mode test')->form([
+        $form = $crawler->selectButton('Commander et payer avec Stripe en mode test')->form([
             'gift_card[amount]' => '0,00',
             'gift_card[purchaserName]' => 'Camille',
             'gift_card[purchaserEmail]' => 'camille@example.com',
             'gift_card[recipientName]' => 'Éléonore',
+            'gift_card[termsAccepted]' => '1',
         ]);
         $client->submit($form, serverParameters: ['HTTP_ORIGIN' => 'http://localhost']);
 
@@ -54,11 +55,12 @@ final class GiftCardPagesTest extends WebTestCase
         $container->set(CheckoutClient::class, $stripe);
 
         $crawler = $client->request('GET', '/cartes-cadeaux');
-        $form = $crawler->selectButton('Payer avec Stripe en mode test')->form([
+        $form = $crawler->selectButton('Commander et payer avec Stripe en mode test')->form([
             'gift_card[amount]' => '85,50',
             'gift_card[purchaserName]' => 'Camille',
             'gift_card[purchaserEmail]' => 'camille@example.com',
             'gift_card[recipientName]' => 'Éléonore',
+            'gift_card[termsAccepted]' => '1',
         ]);
 
         $key = $form->getValues()['gift_card[requestKey]'];
@@ -76,6 +78,11 @@ final class GiftCardPagesTest extends WebTestCase
                 self::assertNull($payer);
                 self::assertSame('camille@example.com', $details['purchaserEmail']);
                 self::assertNull($details['message']);
+                self::assertNotEmpty($details['termsText']);
+                self::assertSame(
+                    hash('sha256', $details['termsText']),
+                    $details['termsVersion'],
+                );
 
                 return $details['recipientName'] === 'Éléonore';
             });
@@ -95,6 +102,100 @@ final class GiftCardPagesTest extends WebTestCase
         self::assertResponseStatusCodeSame(422);
         self::assertSelectorTextContains('main', 'Ce formulaire a déjà servi');
         self::assertCount(0, $transport->getSent());
+    }
+
+    public function testRejectsMissingConsentAndObsoleteTerms(): void
+    {
+        $client = self::createClient();
+        $client->disableReboot();
+
+        $payments = $this->createMock(PaymentRepository::class);
+        $payments->expects(self::never())->method('reserveGiftCardPurchase');
+        self::getContainer()->set(PaymentRepository::class, $payments);
+
+        foreach ([false, true] as $obsolete) {
+            $crawler = $client->request('GET', '/cartes-cadeaux');
+            self::assertResponseIsSuccessful();
+            self::assertSelectorNotExists('input[name="gift_card[termsAccepted]"][checked]');
+
+            $form = $crawler->selectButton('Commander et payer avec Stripe en mode test')->form([
+                'gift_card[amount]' => '85,50',
+                'gift_card[purchaserName]' => 'Camille',
+                'gift_card[purchaserEmail]' => 'camille@example.com',
+                'gift_card[recipientName]' => 'Éléonore',
+                'gift_card[termsAccepted]' => '1',
+            ]);
+
+            $data = $form->getPhpValues();
+
+            if ($obsolete) {
+                $data['gift_card']['termsVersion'] = str_repeat('0', 64);
+            } else {
+                unset($data['gift_card']['termsAccepted']);
+            }
+
+            $client->request('POST', '/cartes-cadeaux', $data, server: [
+                'HTTP_ORIGIN' => 'http://localhost',
+            ]);
+
+            self::assertResponseStatusCodeSame(422);
+            self::assertSelectorTextContains(
+                'main',
+                $obsolete
+                    ? 'Les conditions de vente ont changé'
+                    : 'Vous devez accepter les conditions générales de vente',
+            );
+        }
+    }
+
+    public function testLivePurchasesRequirePublishedTerms(): void
+    {
+        $variable = 'GIFT_CARD_LIVE_TERMS_FILE';
+        $previousEnv = $_ENV[$variable] ?? null;
+        $previousServer = $_SERVER[$variable] ?? null;
+
+        $missing = sys_get_temp_dir().'/missing-cgv-'.bin2hex(random_bytes(16));
+        $_ENV[$variable] = $_SERVER[$variable] = $missing;
+
+        try {
+            $client = self::createClient();
+            $client->disableReboot();
+
+            self::getContainer()->set(
+                StripeConfiguration::class,
+                GiftCardCheckoutTest::configuration(StripeMode::LIVE, '1'),
+            );
+
+            $payments = $this->createMock(PaymentRepository::class);
+            $payments->expects(self::never())->method('reserveGiftCardPurchase');
+            self::getContainer()->set(PaymentRepository::class, $payments);
+
+            $client->request('GET', '/cartes-cadeaux');
+            self::assertResponseIsSuccessful();
+            self::assertSelectorNotExists('main form');
+            self::assertSelectorTextContains('main', 'temporairement indisponibles');
+
+            $client->request('POST', '/cartes-cadeaux', [
+                'gift_card' => ['amount' => '50.00'],
+            ]);
+
+            self::assertResponseStatusCodeSame(503);
+            self::assertSelectorNotExists('main form');
+        } finally {
+            self::ensureKernelShutdown();
+
+            if ($previousEnv === null) {
+                unset($_ENV[$variable]);
+            } else {
+                $_ENV[$variable] = $previousEnv;
+            }
+
+            if ($previousServer === null) {
+                unset($_SERVER[$variable]);
+            } else {
+                $_SERVER[$variable] = $previousServer;
+            }
+        }
     }
 
     public function testServerModeAndSalesFlagCannotBeOverriddenByTheRequest(): void

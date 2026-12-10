@@ -1,0 +1,12 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Rétractation reçue | L’Empreinte{% endblock %}
+
+{% block body %}
+<main class="mx-auto max-w-2xl px-6 py-16">
+    <h1 class="mb-6 font-cormorant text-4xl">Votre déclaration a été enregistrée</h1>
+    <p class="mb-4">Un accusé de réception vous sera adressé par e-mail.</p>
+    <p class="mb-6 break-all">Référence de votre déclaration : {{ reference }}</p>
+    <a class="underline" href="{{ path('app_gift_card_new') }}">Revenir aux cartes cadeaux</a>
+</main>
+{% endblock %}

@@ -39,10 +39,14 @@ final class GiftCardService
         }
     }
 
-    public function registerPendingPurchase(GiftCard $draft, string $requestKey): void
+    public function registerPendingPurchase(GiftCard $draft, string $requestKey, string $terms): void
     {
         if (!preg_match('/\A[0-9a-f]{32}\z/', $requestKey)) {
             throw new \DomainException('La référence du formulaire est invalide. Rechargez la page.');
+        }
+
+        if (trim($terms) === '') {
+            throw new \DomainException('Les conditions de vente sont indisponibles.');
         }
 
         $violations = $this->validator->validate($draft);
@@ -72,6 +76,8 @@ final class GiftCardService
                 'purchaserEmail' => $draft->getPurchaserEmail(),
                 'recipientName' => $draft->getRecipientName(),
                 'message' => $draft->getMessage(),
+                'termsText' => $terms,
+                'termsVersion' => hash('sha256', $terms),
             ],
             $this->stripe->mode,
             $acceptsNewPurchases,
