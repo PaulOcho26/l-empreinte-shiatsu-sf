@@ -33,7 +33,7 @@ final class GiftCardPdf
 
         $process = new Process([$this->pythonBinary, $this->projectDir.'/src/Service/GiftCard/render_pdf.py']);
         $process->setInput($data);
-        $process->setTimeout(10);
+        $process->setTimeout(30);
         $process->mustRun();
 
         return $process->getOutput();
