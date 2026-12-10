@@ -25,6 +25,12 @@ final class AdminAccessTest extends WebTestCase
         self::assertResponseIsSuccessful();
 
         $client->request('GET', '/logout');
+        self::assertResponseStatusCodeSame(403);
+
+        $crawler = $client->request('GET', '/admin');
+        self::assertResponseIsSuccessful();
+        $link = $crawler->selectLink('Déconnexion')->link();
+        $client->request('GET', $link->getUri(), server: ['HTTP_ORIGIN' => 'http://localhost']);
         self::assertResponseRedirects('/');
         $client->request('GET', '/admin');
         self::assertResponseRedirects('/');

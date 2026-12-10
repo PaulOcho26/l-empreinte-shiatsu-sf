@@ -17,8 +17,12 @@ security:
             lazy: true
             provider: app_user_provider
             custom_authenticator: App\Security\AppAuthenticator
+            login_throttling:
+                max_attempts: 5
+                interval: "15 minutes"
             logout:
                 path: app_logout
+                enable_csrf: true
             remember_me:
                 secret: '%kernel.secret%'
                 lifetime: 604800

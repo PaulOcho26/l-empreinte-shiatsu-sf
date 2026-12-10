@@ -15,6 +15,18 @@
 
     <body class="bg-zen-sand text-zen-ink antialiased">
 
+        {% if gift_cards_only %}
+        <header class="fixed top-0 w-full z-[100] bg-zen-sand border-b border-zen-ink/5">
+            <nav class="mx-auto max-w-[1440px] px-4 md:px-8 h-20 flex flex-wrap items-center justify-between gap-3">
+                <a href="{{ path('app_gift_card_new') }}" class="font-cormorant text-xl italic">L’Empreinte</a>
+                <a href="https://sandrinetribhou-shiatsu.fr/" class="text-sm">Site de Sandrine Tribhou</a>
+                {% if is_granted('ROLE_ADMIN') %}
+                    <a href="{{ path('app_admin_gift_card_index') }}">Administration</a>
+                    <a href="{{ logout_path() }}">Déconnexion</a>
+                {% endif %}
+            </nav>
+        </header>
+        {% else %}
         {# HEADER MASTER #}
         <header class="fixed top-0 w-full z-[100] bg-zen-sand/95 backdrop-blur-md border-b border-zen-ink/5">
 
@@ -58,7 +70,7 @@
                             {{ app.user.firstName }}
                         </a>
 
-                        <a href="{{ path('app_logout') }}" class="hover:text-red-800 transition-colors">
+                        <a href="{{ logout_path() }}" class="hover:text-red-800 transition-colors">
                             Déconnexion
                         </a>
                     {% else %}
@@ -120,7 +132,7 @@
                                     Mon espace personnel
                                 </a>
 
-                                <a href="{{ path('app_logout') }}" class="text-red-800">
+                                <a href="{{ logout_path() }}" class="text-red-800">
                                     Déconnexion
                                 </a>
 
@@ -138,6 +150,8 @@
 
             </nav>
         </header>
+
+        {% endif %}
 
         <div class="pt-20">
 

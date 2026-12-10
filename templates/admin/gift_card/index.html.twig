@@ -4,7 +4,7 @@
 
 {% block body %}
     <main class="mx-auto max-w-6xl px-6 py-16 text-zen-ink">
-        <a class="underline" href="{{ path('app_admin_dashboard') }}">Retour au tableau de bord</a>
+        {% if not gift_cards_only %}<a class="underline" href="{{ path('app_admin_dashboard') }}">Retour au tableau de bord</a>{% endif %}
         <h1 class="my-6 font-cormorant text-5xl">Cartes cadeaux</h1>
         <p class="mb-4"><a class="underline" href="{{ path('app_admin_gift_card_purchases') }}">Suivre les achats et paiements</a></p>
         <form method="get" action="{{ path('app_admin_gift_card_index') }}" class="mb-8">

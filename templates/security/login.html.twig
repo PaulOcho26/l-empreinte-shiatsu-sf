@@ -48,6 +48,7 @@
                     Accéder à l'Espace
                 </button>
                 
+                {% if not gift_cards_only %}
                 {# LIENS SECONDAIRES #}
                 <div class="flex flex-col items-center gap-4 mt-4">
                     <a href="{{ path('app_forgot_password_request') }}" class="text-[9px] uppercase tracking-[0.2em] text-zen-ink/40 hover:text-zen-forest transition-colors underline underline-offset-4 decoration-zen-forest/20">
@@ -58,6 +59,7 @@
                         Pas encore patient ? Créer un espace
                     </a>
                 </div>
+                {% endif %}
             </div>
         </form>
     </div>

@@ -1,4 +1,6 @@
 twig:
+    globals:
+        gift_cards_only: '%env(bool:GIFT_CARDS_ONLY)%'
     file_name_pattern: '*.twig'
 
 when@test:
