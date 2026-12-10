@@ -28,13 +28,13 @@ final class GiftCardService
         private readonly int $maximumCents,
         private readonly StripeConfiguration $stripe,
         private readonly GiftCardRefundService $refunds,
-        #[Autowire('%env(int:GIFT_CARD_VALIDITY_DAYS)%')]
-        private readonly int $validityDays = 365,
+        #[Autowire('%env(int:GIFT_CARD_VALIDITY_MONTHS)%')]
+        private readonly int $validityMonths = 6,
     ) {
         if ($minimumCents < 1 || $maximumCents < $minimumCents || $maximumCents > 9_999_999_999) {
             throw new \InvalidArgumentException('Les bornes des cartes cadeaux sont invalides.');
         }
-        if ($validityDays < 1) {
+        if ($validityMonths < 1) {
             throw new \InvalidArgumentException('La durée de validité doit être strictement positive.');
         }
     }
@@ -89,6 +89,18 @@ final class GiftCardService
         return sprintf('%d%s%02d', intdiv($cents, 100), $separator, $cents % 100);
     }
 
+    public function calculateExpirationDate(\DateTimeImmutable $now): \DateTimeImmutable
+    {
+        $targetMonth = $now->modify('first day of this month')
+            ->add(new \DateInterval("P{$this->validityMonths}M"));
+        $expiresAt = $targetMonth->setDate(
+            (int) $targetMonth->format('Y'),
+            (int) $targetMonth->format('n'),
+            min((int) $now->format('j'), (int) $targetMonth->format('t')),
+        );
+        return $expiresAt;
+    }
+
     /** Call inside the transaction that locks the payment and records its confirmation. */
     public function issueForConfirmedPayment(Payment $payment): void
     {
@@ -104,6 +116,7 @@ final class GiftCardService
 
         $details = $payment->getGiftCardDetails();
         $now = new \DateTimeImmutable();
+        $expiresAt = $this->calculateExpirationDate($now);
         $card = (new GiftCard())
             ->setAmount($payment->getAmount())
             ->setRecipientName($details['recipientName'])
@@ -111,7 +124,7 @@ final class GiftCardService
             ->setPurchaser($payment->getPayer())
             ->setCode(strtoupper(bin2hex(random_bytes(16))))
             ->setCreatedAt($now)
-            ->setExpiresAt($now->add(new \DateInterval("P{$this->validityDays}D")));
+            ->setExpiresAt($expiresAt);
         $card->setPurchaserName($details['purchaserName']);
         $card->setPurchaserEmail($details['purchaserEmail']);
         $card->setStatus(GiftCardStatus::AVAILABLE);

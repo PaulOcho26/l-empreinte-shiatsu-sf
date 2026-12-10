@@ -165,6 +165,47 @@ final class GiftCardServiceTest extends TestCase
         self::assertSame(GiftCardStatus::REFUNDING, $card->getStatus());
     }
 
+    #[DataProvider('validityDates')]
+    public function testCalendarMonthValidity(string $issued, string $expected): void
+    {
+        $service = $this->service(
+            $this->createStub(EntityManagerInterface::class),
+            $this->createStub(PaymentRepository::class),
+        );
+
+        self::assertSame(
+            $expected,
+            $service->calculateExpirationDate(new \DateTimeImmutable($issued))->format('Y-m-d'),
+        );
+    }
+
+    public static function validityDates(): iterable
+    {
+        yield 'normal' => ['2026-12-10', '2027-06-10'];
+        yield 'leap year' => ['2027-08-31', '2028-02-29'];
+        yield 'ordinary year' => ['2028-08-31', '2029-02-28'];
+    }
+
+    public function testExistingCardKeepsItsExpirationDate(): void
+    {
+        $card = $this->newCard('85.50');
+        $expiry = new \DateTimeImmutable('2027-12-10');
+        $card->setExpiresAt($expiry);
+
+        $payment = GiftCardCheckoutTest::purchase(true);
+        $payment->setStatus('CONFIRMED')->setStripePaymentIntentId('pi_sample');
+        $payment->setGiftCard($card);
+
+        $em = $this->createMock(EntityManagerInterface::class);
+        $em->expects(self::never())->method('persist');
+
+        $this->service($em, $this->createStub(PaymentRepository::class))
+            ->issueForConfirmedPayment($payment);
+
+        self::assertSame($card, $payment->getGiftCard());
+        self::assertSame($expiry, $card->getExpiresAt());
+    }
+
     private function newCard(string $amount): GiftCard
     {
         $card = (new GiftCard())->setAmount($amount)->setRecipientName('Éléonore & Louis');
