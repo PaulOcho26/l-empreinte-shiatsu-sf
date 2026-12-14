@@ -94,6 +94,29 @@ final class GiftCardDeliveryTest extends TestCase
                     $email->getAttachments()[1]->getFilename(),
                 );
                 self::assertSame($terms, $email->getAttachments()[1]->getBody());
+
+                $context = $email->getContext();
+                self::assertSame('85,50', $context['amount']);
+                self::assertSame('EXISTING-CODE', $context['cardReference']);
+                self::assertSame('24/11/2026 à 10:30', $context['issuedAt']);
+                self::assertSame('24/11/2027 à 10:30', $context['expiresAt']);
+                self::assertTrue($context['hasTerms']);
+                self::assertTrue($context['testMode']);
+
+                $baseUrl = GiftCardCheckoutTest::configuration()->returnBaseUrl();
+                self::assertSame($baseUrl.'/cartes-cadeaux/retractation', $context['withdrawalUrl']);
+                self::assertSame($baseUrl.'/cartes-cadeaux/confidentialite', $context['privacyUrl']);
+
+                $twig = new \Twig\Environment(
+                    new \Twig\Loader\FilesystemLoader(dirname(__DIR__, 2).'/templates'),
+                    ['strict_variables' => true],
+                );
+
+                $html = $twig->render($email->getHtmlTemplate(), $context);
+                self::assertStringContainsString('85,50 €', $html);
+                self::assertStringContainsString('EXISTING-CODE', $html);
+                self::assertStringContainsString('Exercer mon droit de rétractation', $html);
+                self::assertStringContainsString('MODE TEST', $html);
                 if (++$attempt === 1) {
                     $original = $email->getAttachments()[0]->getBody();
 
@@ -274,7 +297,8 @@ final class GiftCardDeliveryTest extends TestCase
             ->setCode('EXISTING-CODE')
             ->setRecipientName('Éléonore')
             ->setAmount('85.50')
-            ->setExpiresAt(new \DateTimeImmutable('2027-11-24'));
+            ->setCreatedAt(new \DateTimeImmutable('2026-11-24 10:30:00', new \DateTimeZone('Europe/Paris')))
+            ->setExpiresAt(new \DateTimeImmutable('2027-11-24 10:30:00', new \DateTimeZone('Europe/Paris')));
         $card->setPurchaserName('Camille');
         $card->setPurchaserEmail('camille@example.test');
         (new \ReflectionProperty($card, 'id'))->setValue($card, 123);

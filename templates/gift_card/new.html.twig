@@ -8,8 +8,20 @@
         <p class="mb-8">Choisissez le montant et personnalisez votre carte. Le PDF sera envoyé par e-mail après confirmation du paiement.</p>
 
         {% if form is not null and (acceptsNewPurchases or form.vars.submitted) %}
+        <div class="mb-6 space-y-2 text-sm">
+            <p><strong>Prestation :</strong> carte cadeau de shiatsu traditionnel auprès de Sandrine Tribhou.</p>
+            <p><strong>Validité :</strong> {{ validityMonths }} mois calendaires à compter de son émission.</p>
+            <p><strong>Utilisation :</strong> sur rendez-vous, en une seule fois.</p>
+            <p><strong>Prix total :</strong> montant choisi, toutes taxes applicables comprises, sans frais de livraison électronique.</p>
+            <p><strong>Rétractation :</strong> délai légal de 14 jours, selon les conditions détaillées dans les CGV.</p>
+        </div>
         {{ form_start(form, {attr: {'data-turbo': 'false', class: 'space-y-5 rounded-lg border border-zen-ink/20 bg-white/70 p-6'}}) }}
             {{ form_errors(form) }}
+            <p class="text-sm">
+                Les données renseignées servent à gérer votre commande et sa livraison.
+                Consultez notre <a class="underline" href="{{ path('app_gift_card_legal', {document: 'confidentialite'}) }}" target="_blank" rel="noopener">notice de confidentialité</a>.
+                N'indiquez aucune information médicale ou autre donnée sensible dans votre message.
+            </p>
             {% for field in [form.amount, form.purchaserName, form.purchaserEmail, form.recipientName, form.message] %}
                 <div>
                     {{ form_label(field, null, {label_attr: {class: 'mb-1 block font-semibold'}}) }}
@@ -24,6 +36,7 @@
                     </summary>
                     <div class="mt-4 whitespace-pre-wrap text-sm">{{ terms }}</div>
                 </details>
+                <a class="underline text-sm" href="{{ path('app_gift_card_legal', {document: 'cgv', telecharger: '1'}) }}">Télécharger les CGV</a>
                 {{ form_errors(form.termsVersion) }}
                 {{ form_widget(form.termsAccepted) }}
                 {{ form_label(form.termsAccepted) }}

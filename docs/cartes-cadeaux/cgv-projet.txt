@@ -1,57 +1,388 @@
 CONDITIONS GÉNÉRALES DE VENTE — CARTES CADEAUX
-Projet du 10 décembre 2026 — À valider avant publication
+Projet du 14 décembre 2026
+DOCUMENT DE TRAVAIL — NON PUBLIABLE EN L'ÉTAT
 
-1. Prestataire
+
+ARTICLE 1 — PRESTATAIRE ET CHAMP D'APPLICATION
+
+Les présentes conditions générales de vente régissent
+les achats à distance de cartes cadeaux permettant
+de bénéficier de prestations de shiatsu traditionnel
+auprès de Sandrine Tribhou.
+
 Sandrine Tribhou — Shiatsu traditionnel
 214 route de Seysses, 31100 Toulouse
 Téléphone : 06 62 82 77 72
 Courriel : sandrine@sandrinetribhou-shiatsu.fr
-SIRET : 939 462 511 00014 (à recouper)
-Régime de TVA : à confirmer.
 
-2. Achat et paiement
-L'acheteur choisit le montant de sa carte cadeau.
-Le paiement est effectué en euros via Stripe.
-La carte personnalisée est adressée à l'acheteur
-par courriel, au format PDF, après confirmation
-du paiement. Aucun frais de livraison supplémentaire.
+[Identité juridique, immatriculation et adresse
+administrative officielle à confirmer.]
+[SIRET pressenti : 939 462 511 00014.
+Identifiant valide selon l'INSEE, attribution
+à confirmer par justificatif officiel.]
+[Régime de TVA et mentions fiscales à confirmer.]
 
-3. Validité
+Site de vente :
+https://cartes-cadeaux.sandrinetribhou-shiatsu.fr/cartes-cadeaux
+
+Les conditions applicables sont celles présentées
+et acceptées lors de la commande.
+Les dispositions impératives protectrices
+du consommateur prévalent.
+
+
+ARTICLE 2 — CARACTÉRISTIQUES ET PRIX
+
+La carte cadeau est un bon personnalisé permettant
+de régler une prestation de shiatsu auprès
+de Sandrine Tribhou.
+
+Elle ne constitue pas un moyen de paiement
+utilisable auprès d'autres professionnels.
+
+Les prix sont exprimés en euros, toutes taxes
+applicables comprises. Le prix total est présenté
+à l'acheteur avant la validation de sa commande.
+
+Aucun frais de livraison électronique n'est ajouté.
+
+[Montants autorisés, tarifs des prestations,
+lieux de réalisation et modalités de complément
+ou de reliquat à confirmer.]
+
+
+ARTICLE 3 — COMMANDE ET PAIEMENT
+
+L'acheteur renseigne les informations nécessaires
+à la personnalisation et à la livraison de sa carte.
+
+Il peut vérifier sa commande et corriger ses
+informations avant sa validation définitive.
+
+Il accepte les présentes conditions générales
+de vente avant de procéder au paiement.
+
+La validation définitive de la commande implique
+une obligation de paiement.
+
+Le paiement est effectué en euros par les moyens
+proposés sur l'interface sécurisée de Stripe.
+
+Le contrat est conclu lorsque le paiement
+est confirmé et la commande acceptée.
+
+Une confirmation du contrat comprenant les
+informations contractuelles, la carte au format PDF
+et les CGV acceptées est adressée à l'acheteur
+par courrier électronique, sur support durable.
+
+En cas d'interruption ou d'incertitude concernant
+le paiement, l'acheteur est invité à contacter
+la praticienne avant de renouveler sa commande.
+
+
+ARTICLE 4 — LIVRAISON ÉLECTRONIQUE
+
+La carte cadeau est adressée à l'acheteur
+par courrier électronique, après confirmation
+du paiement.
+
+[Délai maximal de livraison à valider :
+proposition de 24 heures après confirmation
+du paiement.]
+
+Il appartient à l'acheteur de renseigner
+une adresse électronique exacte.
+
+En l'absence de réception, il peut vérifier
+ses courriers indésirables et contacter
+la praticienne afin d'obtenir, si nécessaire,
+un nouvel envoi.
+
+En cas de défaut de délivrance ou d'exécution,
+les recours légaux du consommateur demeurent
+applicables.
+
+
+ARTICLE 5 — DURÉE DE VALIDITÉ
+
 La carte cadeau est valable six mois calendaires
 à compter de sa date d'émission.
-Sa date d'expiration figure sur le document transmis.
 
-4. Utilisation
+[Durée provisoire de six mois, à confirmer.]
+
+Sa date d'expiration figure sur le document
+transmis à l'acheteur.
+
+Une modification ultérieure des conditions
+de validité ne réduit pas les droits attachés
+aux cartes précédemment achetées.
+
+Lorsque l'indisponibilité de la praticienne
+empêche l'utilisation de la carte dans son délai
+de validité, une solution appropriée de report,
+de prolongation ou de remboursement est proposée,
+conformément aux droits du consommateur.
+
+
+ARTICLE 6 — RÉSERVATION ET UTILISATION
+
 La carte est utilisable sur rendez-vous auprès
-de Sandrine Tribhou.
-Elle peut être offerte à un tiers.
-Les modalités d'utilisation du montant et les
-éventuelles prolongations restent à valider.
+de Sandrine Tribhou. Elle peut être offerte
+à un tiers.
 
-5. Droit de rétractation
-L'acheteur bénéficie d'un délai légal de 14 jours
-à compter de la conclusion du contrat.
-Il peut exercer ce droit depuis la fonctionnalité
-de rétractation disponible sur le site, ou par
-une déclaration exprimant clairement sa décision.
+Le bénéficiaire présente la référence de la carte
+lors de son utilisation.
 
-Le remboursement dû au titre de la rétractation
-est effectué dans le délai légal, sans frais,
-par le moyen de paiement initial, sauf accord
-exprès contraire du consommateur.
+La carte est destinée à une utilisation unique
+et ne constitue pas un compte à solde fractionnable.
 
-Le formulaire type légal reste à intégrer.
-Les modalités d'exécution anticipée du soin
-restent à préciser.
+La référence de la carte doit être conservée
+et communiquée uniquement aux personnes
+concernées par son utilisation.
 
-6. Données personnelles
-Les données nécessaires à la commande sont utilisées
-pour le paiement, l'émission, la livraison et la
-gestion de la carte cadeau.
-Contact : tse-ki@sandrinetribhou-shiatsu.fr
-Notice de confidentialité complète à intégrer.
+[Modalités de réservation, de transmission,
+de complément de prix, de reliquat, de report,
+d'annulation, de perte et de prolongation
+à valider.]
 
-7. Réclamations et médiation
-Toute réclamation peut être adressée à Sandrine Tribhou.
-Les coordonnées du médiateur de la consommation
-compétent restent à compléter.
+En dehors des droits légaux du consommateur
+et des engagements particuliers de la praticienne,
+la carte n'est pas convertible en espèces.
+
+Cette disposition ne limite ni le droit
+de rétractation ni les recours du consommateur
+en cas d'inexécution du contrat.
+
+
+ARTICLE 7 — DROIT DE RÉTRACTATION
+
+Conformément aux articles L221-18 et suivants
+du Code de la consommation, l'acheteur dispose
+d'un délai de quatorze jours à compter
+de la conclusion du contrat pour se rétracter,
+sans avoir à justifier sa décision.
+
+Le jour de la conclusion du contrat n'est pas
+compris dans le calcul de ce délai.
+
+Lorsque le délai expire un samedi, un dimanche,
+un jour férié ou chômé, il est prolongé
+jusqu'au premier jour ouvrable suivant.
+
+L'acheteur peut exercer son droit :
+
+- par la fonctionnalité gratuite de rétractation :
+https://cartes-cadeaux.sandrinetribhou-shiatsu.fr/cartes-cadeaux/retractation
+
+- par courrier électronique :
+sandrine@sandrinetribhou-shiatsu.fr
+
+- par courrier postal :
+Sandrine Tribhou
+214 route de Seysses
+31100 Toulouse
+
+Il peut utiliser le formulaire type figurant
+en annexe ou transmettre toute autre déclaration
+exprimant sans ambiguïté sa volonté de se rétracter.
+
+Sa déclaration doit être envoyée avant
+l'expiration du délai applicable.
+
+La déclaration effectuée en ligne donne lieu
+à un accusé de réception sur support durable,
+comprenant son contenu et la date et l'heure
+de son envoi.
+
+Les sommes dues au consommateur sont remboursées
+sans retard injustifié et au plus tard quatorze
+jours après que la praticienne a été informée
+de la décision de rétractation.
+
+Le remboursement est effectué par le moyen
+de paiement initial, sauf accord exprès
+du consommateur pour un autre moyen sans frais.
+
+Aucune commission de paiement n'est déduite
+des sommes légalement dues.
+
+La personnalisation et l'envoi du PDF ne font
+pas, à eux seuls, disparaître le droit
+de rétractation.
+
+Après annulation de la commande, la carte
+ne peut plus être utilisée.
+
+Si elle a déjà été offerte, l'acheteur
+en informe le bénéficiaire.
+
+Les prolongations légales du délai
+de rétractation demeurent applicables.
+
+
+ARTICLE 8 — EXÉCUTION ANTICIPÉE DE LA PRESTATION
+
+[Organisation à valider : privilégier la réalisation
+des séances après expiration du délai de rétractation,
+sans empêcher une réservation anticipée.]
+
+Si une prestation doit commencer avant la fin
+du délai de rétractation, la praticienne recueille
+préalablement la demande expresse du consommateur.
+
+Lorsque la prestation a commencé dans les
+conditions prévues à l'article L221-25 du Code
+de la consommation, une éventuelle rétractation
+ne peut donner lieu qu'au paiement du montant
+légalement dû pour le service effectivement fourni.
+
+La perte du droit de rétractation après exécution
+complète de la prestation ne peut intervenir
+que dans les conditions prévues à l'article L221-28,
+notamment après accord préalable et exprès
+du consommateur et reconnaissance par celui-ci
+de la perte de son droit une fois la prestation
+entièrement exécutée.
+
+Ces accords sont conservés et confirmés
+sur support durable.
+
+[Procédure à organiser avant d'autoriser
+les prestations anticipées.]
+
+
+ARTICLE 9 — CONFIRMATION ET CONSERVATION DU CONTRAT
+
+L'acheteur reçoit une confirmation de sa commande
+et les conditions générales de vente acceptées
+sur support durable.
+
+Pour les contrats conclus par voie électronique
+d'un montant égal ou supérieur à 120 euros,
+la praticienne assure leur conservation
+et garantit leur accès au consommateur sur demande,
+conformément aux articles L213-1, D213-1 et D213-2
+du Code de la consommation.
+
+[Procédure d'archivage et d'accès à mettre
+en conformité avant publication.]
+
+
+ARTICLE 10 — RESPONSABILITÉ ET DROITS DU CONSOMMATEUR
+
+La praticienne demeure responsable de la bonne
+exécution de ses obligations contractuelles,
+dans les conditions prévues par la loi.
+
+Les présentes conditions ne limitent pas
+les garanties, droits et recours légaux
+applicables au consommateur.
+
+Toute difficulté concernant une commande,
+sa livraison ou son utilisation peut être
+signalée aux coordonnées figurant à l'article 1.
+
+[Mentions spécifiques relatives aux garanties
+à compléter si la qualification juridique
+du contrat les rend applicables.]
+
+
+ARTICLE 11 — DONNÉES PERSONNELLES
+
+Les données personnelles sont traitées notamment
+pour la gestion des commandes, des paiements,
+de la personnalisation, de la livraison,
+des rétractations et du service après-vente.
+
+Les modalités de traitement et les droits
+des personnes sont détaillés dans la notice
+de confidentialité de la boutique.
+
+[Lien permanent vers la notice à intégrer.]
+
+Contact pour l'exercice des droits :
+tse-ki@sandrinetribhou-shiatsu.fr
+
+L'acceptation des présentes conditions générales
+de vente ne constitue pas un consentement global
+à des traitements de données non nécessaires
+à l'exécution du contrat.
+
+
+ARTICLE 12 — RÉCLAMATIONS ET MÉDIATION
+
+Toute réclamation peut être adressée
+à Sandrine Tribhou aux coordonnées indiquées
+à l'article 1.
+
+Après une réclamation écrite préalable restée
+sans solution, le consommateur peut recourir
+gratuitement au médiateur de la consommation
+dont relève la praticienne, sous réserve
+des conditions légales de recevabilité.
+
+La demande de médiation doit notamment être
+présentée dans l'année suivant la réclamation
+écrite auprès de la praticienne.
+
+[Médiateur effectivement désigné :
+nom, adresse postale et site internet
+à compléter après vérification de l'affiliation.]
+
+
+ARTICLE 13 — DROIT APPLICABLE ET LITIGES
+
+Les présentes conditions sont soumises
+au droit français, sous réserve des dispositions
+impératives protectrices du consommateur.
+
+À défaut de résolution amiable, le litige
+peut être porté devant la juridiction compétente
+conformément aux règles légales applicables.
+
+
+ANNEXE — FORMULAIRE TYPE DE RÉTRACTATION
+
+Annexe à l'article R221-1 du Code de la consommation.
+
+Veuillez compléter et renvoyer le présent formulaire
+uniquement si vous souhaitez vous rétracter du contrat.
+
+À l'attention de :
+
+Sandrine Tribhou
+214 route de Seysses
+31100 Toulouse
+sandrine@sandrinetribhou-shiatsu.fr
+
+Je/nous (*) vous notifie/notifions (*) par la présente
+ma/notre (*) rétractation du contrat portant sur
+la vente du bien (*)/pour la prestation de services (*)
+ci-dessous :
+
+........................................................
+
+Commandé le (*)/reçu le (*) :
+
+........................................................
+
+Nom du (des) consommateur(s) :
+
+........................................................
+
+Adresse du (des) consommateur(s) :
+
+........................................................
+
+Signature du (des) consommateur(s)
+(uniquement en cas de notification du présent
+formulaire sur papier) :
+
+........................................................
+
+Date :
+
+........................................................
+
+(*) Rayez la mention inutile.

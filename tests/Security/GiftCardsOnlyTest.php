@@ -22,8 +22,15 @@ final class GiftCardsOnlyTest extends WebTestCase
             $client->request('GET', '/cartes-cadeaux');
             self::assertResponseIsSuccessful();
 
-            $client->request('GET', '/cartes-cadeaux/retractation');
-            self::assertResponseIsSuccessful();
+            foreach ([
+                'retractation',
+                'cgv',
+                'mentions-legales',
+                'confidentialite',
+            ] as $page) {
+                $client->request('GET', '/cartes-cadeaux/'.$page);
+                self::assertResponseIsSuccessful();
+            }
 
             $client->request('GET', '/admin/cartes-cadeaux/retractations');
             self::assertTrue(

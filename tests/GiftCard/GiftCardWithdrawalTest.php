@@ -141,8 +141,30 @@ final class GiftCardWithdrawalTest extends WebTestCase
                 }
             }
 
-            self::assertCount(3, $transport->getSent());
-            self::assertSame(3, (int) $db->fetchOne(
+            // An exhausted quota must not block the same email from another IP.
+            $server['REMOTE_ADDR'] = '2001:db8:'.implode(':', str_split(bin2hex(random_bytes(12)), 4));
+
+            $crawler = $client->request(
+                'GET', '/cartes-cadeaux/retractation', server: $server,
+            );
+
+            $form = $crawler->selectButton('Continuer')->form([
+                'form[name]' => 'Camille Dupont',
+                'form[email]' => $email,
+                'form[reference]' => 'Autre achat',
+            ]);
+
+            $crawler = $client->submit($form, serverParameters: $server);
+            self::assertResponseIsSuccessful();
+
+            $confirmation = $crawler
+                ->selectButton('Confirmer la rétractation')->form();
+
+            $client->submit($confirmation, serverParameters: $server);
+            self::assertResponseStatusCodeSame(303);
+
+            self::assertCount(4, $transport->getSent());
+            self::assertSame(4, (int) $db->fetchOne(
                 'SELECT COUNT(*) FROM gift_card_withdrawal WHERE purchaser_email = ?',
                 [$email],
             ));

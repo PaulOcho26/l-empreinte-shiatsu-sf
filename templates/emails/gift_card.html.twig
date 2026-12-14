@@ -20,6 +20,45 @@
                         <td style="padding:0 32px;color:#2d2926;font:18px/1.55 'EB Garamond',Georgia,serif">
                             <p style="margin:0 0 10px">Bonjour {{ purchaserName }},</p>
                             <p style="margin:0 0 24px">Votre carte cadeau pour <strong>{{ recipientName }}</strong> est prête. Vous pouvez l’imprimer ou la transmettre par e-mail.</p>
+
+                            {% if testMode %}
+                                <p><strong>MODE TEST — Aucun paiement réel.</strong></p>
+                            {% endif %}
+
+                            <h2 style="font:normal 22px Georgia,serif">Confirmation de votre commande</h2>
+
+                            <p style="font:16px/1.6 Georgia,serif">
+                                Prestation : carte cadeau de shiatsu traditionnel<br>
+                                Montant réglé : <strong>{{ amount }} €</strong><br>
+                                Frais de livraison : 0 €<br>
+                                Paiement : confirmé via Stripe<br>
+                                {% if purchaseReference is not null %}
+                                    Référence de commande : {{ purchaseReference }}<br>
+                                {% endif %}
+                                Référence de la carte : {{ cardReference }}<br>
+                                Émission : {{ issuedAt }}<br>
+                                Expiration : {{ expiresAt }}<br>
+                                <small>Dates et heures de Paris.</small>
+                            </p>
+
+                            {% if hasTerms %}
+                                <p style="font-size:16px">
+                                    Les conditions générales de vente acceptées lors de votre achat,
+                                    comprenant les modalités et le formulaire de rétractation,
+                                    sont jointes à ce courriel. Conservez-les avec votre carte cadeau.
+                                </p>
+                            {% endif %}
+
+                            <p style="font-size:16px">
+                                <a href="{{ withdrawalUrl }}" style="color:#53633b">Exercer mon droit de rétractation</a>
+                                <br>
+                                <a href="{{ privacyUrl }}" style="color:#53633b">Notice de confidentialité</a>
+                            </p>
+
+                            <p style="font-size:16px">
+                                Nous vous invitons à transmettre également la notice de confidentialité
+                                au bénéficiaire de votre cadeau.
+                            </p>
                             <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f7f1e8;border-left:2px solid #8a9a5b">
                                 <tr>
                                     <td style="padding:14px 16px;color:#2d2926;font:16px/1.45 Georgia,serif">

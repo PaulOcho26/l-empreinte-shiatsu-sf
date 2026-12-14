@@ -7,6 +7,16 @@
         <a class="underline" href="{{ path('app_admin_gift_card_index') }}">Retour aux cartes cadeaux</a>
         <h1 class="my-6 font-cormorant text-5xl">Achats de cartes cadeaux</h1>
         <p class="mb-4"><a class="underline" href="{{ path('app_admin_stripe_webhook_index') }}">Événements Stripe</a></p>
+        <form method="get" class="mb-6 flex flex-wrap items-end gap-3">
+            <div>
+                <label for="achat" class="block text-sm">Référence de commande</label>
+                <input id="achat" name="achat" type="number" min="1" value="{{ purchaseId ?: '' }}" class="rounded border px-3 py-2">
+            </div>
+            <button type="submit" class="rounded border px-3 py-2">Rechercher</button>
+            {% if purchaseId %}
+                <a class="underline" href="{{ path('app_admin_gift_card_purchases') }}">Tous les achats</a>
+            {% endif %}
+        </form>
         {% if payments %}
             <div class="overflow-x-auto">
                 <table class="w-full bg-white/70 text-left">
@@ -16,7 +26,12 @@
                     <tbody>
                         {% for payment in payments %}
                             <tr class="border-b border-zen-ink/10">
-                                <td class="p-3">{{ payment.id }}</td>
+                                <td class="p-3">
+                                    {{ payment.id }}
+                                    {% if payment.stripePaymentIntentId and (payment.giftCardDetails.termsText ?? '') %}
+                                        <div><a class="underline" href="{{ path('app_admin_gift_card_contract_document', {id: payment.id, document: 'contrat'}) }}">Contrat</a></div>
+                                    {% endif %}
+                                </td>
                                 <td class="p-3">{{ payment.createdAt|date('d/m/Y à H:i') }}</td>
                                 <td class="p-3">{{ payment.amount|number_format(2, ',', ' ') }} €</td>
                                 <td class="p-3">{{ payment.giftCardPaymentStatus.label }}</td>

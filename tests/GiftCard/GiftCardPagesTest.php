@@ -198,6 +198,160 @@ final class GiftCardPagesTest extends WebTestCase
         }
     }
 
+    public function testLegalDocumentsAreReadableAndDownloadableInTestMode(): void
+    {
+        $client = self::createClient();
+
+        foreach ([
+            'cgv',
+            'mentions-legales',
+            'confidentialite',
+        ] as $document) {
+            $client->request('GET', '/cartes-cadeaux/'.$document);
+
+            self::assertResponseIsSuccessful();
+            self::assertSelectorTextContains('main', 'NON PUBLIABLE');
+            self::assertResponseHeaderSame('X-Robots-Tag', 'noindex, nofollow');
+
+            $client->request('GET', '/cartes-cadeaux/'.$document.'?telecharger=1');
+
+            self::assertResponseIsSuccessful();
+            self::assertResponseHeaderSame(
+                'Content-Disposition',
+                'attachment; filename="'.$document.'.txt"',
+            );
+            self::assertSame(
+                file_get_contents(dirname(__DIR__, 2).'/docs/cartes-cadeaux/'.$document.'-projet.txt'),
+                $client->getResponse()->getContent(),
+            );
+        }
+    }
+
+    public function testAllPublishedLegalDocumentsAreRequiredForLiveSales(): void
+    {
+        $directory = sys_get_temp_dir().'/gift-card-legal-'.bin2hex(random_bytes(16));
+        self::assertTrue(mkdir($directory, 0700));
+
+        $variables = [
+            'GIFT_CARD_LIVE_LEGAL_DIR' => $directory,
+            'GIFT_CARD_LIVE_TERMS_FILE' => $directory.'/cgv-publiees.txt',
+        ];
+
+        $previous = [];
+
+        foreach ($variables as $name => $value) {
+            $previous[$name] = [$_ENV[$name] ?? null, $_SERVER[$name] ?? null];
+            $_ENV[$name] = $_SERVER[$name] = $value;
+        }
+
+        $documents = [
+            'cgv' => 'cgv-publiees.txt',
+            'mentions-legales' => 'mentions-legales-publiees.txt',
+            'confidentialite' => 'confidentialite-publiee.txt',
+        ];
+
+        try {
+            foreach ($documents as $filename) {
+                file_put_contents($directory.'/'.$filename, 'Document fictif de test.');
+            }
+
+            $client = self::createClient();
+            $client->disableReboot();
+
+            self::getContainer()->set(
+                StripeConfiguration::class,
+                GiftCardCheckoutTest::configuration(StripeMode::LIVE, '1'),
+            );
+
+            $payments = $this->createMock(PaymentRepository::class);
+            $payments->expects(self::never())->method('reserveGiftCardPurchase');
+            self::getContainer()->set(PaymentRepository::class, $payments);
+
+            foreach ($documents as $document => $filename) {
+                $path = $directory.'/'.$filename;
+
+                foreach ([null, '', "DOCUMENT NON PUBLIABLE EN L'ÉTAT"] as $invalid) {
+                    if ($invalid === null) {
+                        unlink($path);
+                    } else {
+                        file_put_contents($path, $invalid);
+                    }
+
+                    $client->request('GET', '/cartes-cadeaux/'.$document);
+                    self::assertResponseStatusCodeSame(503);
+
+                    $client->request('GET', '/cartes-cadeaux/'.$document.'?telecharger=1');
+                    self::assertResponseStatusCodeSame(503);
+
+                    $client->request('GET', '/cartes-cadeaux');
+                    self::assertResponseIsSuccessful();
+                    self::assertSelectorNotExists('main form');
+
+                    $client->request('POST', '/cartes-cadeaux', [
+                        'gift_card' => ['amount' => '50.00'],
+                    ]);
+
+                    self::assertResponseStatusCodeSame(503);
+
+                    file_put_contents($path, 'Document fictif de test.');
+                }
+            }
+
+            $client->request('GET', '/cartes-cadeaux');
+            self::assertResponseIsSuccessful();
+            self::assertSelectorExists('main form');
+
+            self::ensureKernelShutdown();
+
+            $client = self::createClient();
+            $client->disableReboot();
+
+            self::getContainer()->set(
+                StripeConfiguration::class,
+                GiftCardCheckoutTest::configuration(StripeMode::LIVE),
+            );
+
+            $payments = $this->createMock(PaymentRepository::class);
+            $payments->expects(self::never())->method('reserveGiftCardPurchase');
+            self::getContainer()->set(PaymentRepository::class, $payments);
+
+            $client->request('POST', '/cartes-cadeaux', [
+                'gift_card' => ['amount' => '50.00'],
+            ]);
+            self::assertResponseStatusCodeSame(503);
+
+            foreach ($documents as $document => $filename) {
+                $client->request('GET', '/cartes-cadeaux/'.$document);
+                self::assertResponseIsSuccessful();
+                self::assertSelectorTextContains('main', 'Document fictif de test.');
+            }
+        } finally {
+            self::ensureKernelShutdown();
+
+            foreach ($previous as $name => [$env, $server]) {
+                if ($env === null) {
+                    unset($_ENV[$name]);
+                } else {
+                    $_ENV[$name] = $env;
+                }
+
+                if ($server === null) {
+                    unset($_SERVER[$name]);
+                } else {
+                    $_SERVER[$name] = $server;
+                }
+            }
+
+            foreach ($documents as $filename) {
+                if (is_file($directory.'/'.$filename)) {
+                    unlink($directory.'/'.$filename);
+                }
+            }
+
+            rmdir($directory);
+        }
+    }
+
     public function testServerModeAndSalesFlagCannotBeOverriddenByTheRequest(): void
     {
         $client = self::createClient();
@@ -311,6 +465,76 @@ final class GiftCardPagesTest extends WebTestCase
         self::assertSame($message, $transport->getSent()[0]->getMessage());
     }
 
+    public function testContractExportPreservesOriginalTermsAndPdf(): void
+    {
+        $payment = GiftCardCheckoutTest::purchase();
+        $payment->setAmount('85.50');
+        $payment->setStripePaymentIntentId('pi_fixture');
+
+        $terms = 'Conditions historiques acceptées.';
+        $details = $payment->getGiftCardDetails();
+        $details['termsText'] = $terms;
+        $details['termsVersion'] = hash('sha256', $terms);
+        (new \ReflectionProperty($payment, 'giftCardDetails'))->setValue($payment, $details);
+
+        $card = new \App\Entity\GiftCard();
+        (new \ReflectionProperty($card, 'id'))->setValue($card, 123);
+        $payment->setGiftCard($card);
+
+        $pdf = "%PDF-1.4\nPDF fictif de test.";
+        $delivery = new \App\Entity\GiftCardDelivery($card);
+        $delivery->recordPdf($pdf);
+
+        $payments = $this->createMock(PaymentRepository::class);
+        $payments->expects(self::exactly(2))->method('findOneBy')->with([
+            'id' => 42,
+            'stripeMode' => StripeMode::TEST,
+        ])->willReturn($payment);
+
+        $em = $this->createMock(\Doctrine\ORM\EntityManagerInterface::class);
+        $em->expects(self::once())->method('find')->with(
+            \App\Entity\GiftCardDelivery::class,
+            ['card' => 123],
+        )->willReturn($delivery);
+
+        $controller = new \App\Controller\Admin\GiftCardAdminController(
+            GiftCardCheckoutTest::configuration(),
+            $payments,
+        );
+
+        $response = $controller->contractDocument(42, 'contrat', $em);
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertTrue($response->headers->hasCacheControlDirective('no-store'));
+        self::assertStringContainsString('85,50 EUR', $response->getContent());
+        self::assertStringEndsWith($terms, $response->getContent());
+
+        $response = $controller->contractDocument(42, 'carte', $em);
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertSame('application/pdf', $response->headers->get('Content-Type'));
+        self::assertSame($pdf, $response->getContent());
+    }
+
+    public function testContractExportRejectsAnotherStripeMode(): void
+    {
+        $payments = $this->createStub(PaymentRepository::class);
+        $payments->method('findOneBy')->willReturn(null);
+
+        $controller = new \App\Controller\Admin\GiftCardAdminController(
+            GiftCardCheckoutTest::configuration(StripeMode::LIVE),
+            $payments,
+        );
+
+        $this->expectException(\Symfony\Component\HttpKernel\Exception\NotFoundHttpException::class);
+
+        $controller->contractDocument(
+            42,
+            'contrat',
+            $this->createStub(\Doctrine\ORM\EntityManagerInterface::class),
+        );
+    }
+
     public function testAdminListRequiresAuthentication(): void
     {
         $client = self::createClient();
@@ -324,6 +548,8 @@ final class GiftCardPagesTest extends WebTestCase
         $client = self::createClient();
         foreach ([
             ['GET', '/admin/cartes-cadeaux/achats'],
+            ['GET', '/admin/cartes-cadeaux/achats/123/documents/contrat'],
+            ['GET', '/admin/cartes-cadeaux/achats/123/documents/carte'],
             ['POST', '/admin/cartes-cadeaux/123/relancer-envoi'],
             ['POST', '/admin/cartes-cadeaux/123/rembourser'],
             ['POST', '/admin/cartes-cadeaux/123/utiliser'],

@@ -42,9 +42,12 @@ final class GiftCardWithdrawalController extends AbstractController
                 );
             }
 
+            $ip = $request->getClientIp() ?? 'unknown';
+            $email = mb_strtolower(trim($draft['email']));
+
             $limits = [
-                [$this->ipLimiter, $request->getClientIp() ?? 'unknown'],
-                [$this->emailLimiter, hash('sha256', mb_strtolower(trim($draft['email'])))],
+                [$this->ipLimiter, $ip],
+                [$this->emailLimiter, hash('sha256', $ip.'|'.$email)],
             ];
 
             foreach ($limits as [$factory, $key]) {
@@ -90,7 +93,7 @@ final class GiftCardWithdrawalController extends AbstractController
 
         $form = $this->createFormBuilder()
             ->add('name', TextType::class, [
-                'label' => 'Votre nom',
+                'label' => 'Votre nom et prénom',
                 'constraints' => [new Assert\NotBlank(), new Assert\Length(max: 120)],
             ])
             ->add('email', EmailType::class, [

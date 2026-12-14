@@ -1,0 +1,22 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}{{ documentTitle }} | L’Empreinte{% endblock %}
+
+{% block body %}
+<main class="mx-auto max-w-2xl px-6 py-16">
+    <h1 class="mb-6 font-cormorant text-4xl">{{ documentTitle }}</h1>
+
+    {% if content is not same as(false) %}
+        <a class="underline" href="{{ path('app_gift_card_legal', {document: document, telecharger: '1'}) }}">
+            Télécharger le document
+        </a>
+        <div class="mt-8 whitespace-pre-wrap break-words text-sm">{{ content }}</div>
+    {% else %}
+        <p>Ce document est temporairement indisponible.</p>
+    {% endif %}
+
+    <p class="mt-8">
+        <a class="underline" href="{{ path('app_gift_card_new') }}">Retour aux cartes cadeaux</a>
+    </p>
+</main>
+{% endblock %}

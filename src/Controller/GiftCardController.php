@@ -24,6 +24,10 @@ final class GiftCardController extends AbstractController
         private readonly StripeConfiguration $stripe,
         #[\Symfony\Component\DependencyInjection\Attribute\Autowire('%env(default::GIFT_CARD_LIVE_TERMS_FILE)%')]
         private readonly ?string $liveTermsFile = null,
+        #[\Symfony\Component\DependencyInjection\Attribute\Autowire('%env(default::GIFT_CARD_LIVE_LEGAL_DIR)%')]
+        private readonly ?string $liveLegalDir = null,
+        #[\Symfony\Component\DependencyInjection\Attribute\Autowire('%env(int:GIFT_CARD_VALIDITY_MONTHS)%')]
+        private readonly int $validityMonths = 6,
     )
     {
     }
@@ -41,19 +45,14 @@ final class GiftCardController extends AbstractController
         }
 
         $live = $this->stripe->mode->value === 'live';
-        $termsFile = $this->getParameter('kernel.project_dir')
-            .'/docs/cartes-cadeaux/'
-            .($live ? 'cgv-publiees.txt' : 'cgv-projet.txt');
+        $terms = $this->readLegalDocument('cgv');
 
-        if ($live && $this->liveTermsFile) {
-            $termsFile = $this->liveTermsFile;
-        }
-
-        $terms = is_readable($termsFile)
-            ? file_get_contents($termsFile)
-            : false;
-
-        if ($live && ($terms === false || trim($terms) === '')) {
+        if ($live && (
+            !$this->stripe->acceptsNewPurchases()
+            || $terms === false
+            || $this->readLegalDocument('mentions-legales') === false
+            || $this->readLegalDocument('confidentialite') === false
+        )) {
             return $this->render('gift_card/new.html.twig', [
                 'form' => null,
                 'terms' => '',
@@ -93,7 +92,84 @@ final class GiftCardController extends AbstractController
             'terms' => $terms,
             'stripeMode' => $this->stripe->mode,
             'acceptsNewPurchases' => $this->stripe->acceptsNewPurchases(),
+            'validityMonths' => $this->validityMonths,
         ]);
+    }
+
+    #[Route(
+        '/cartes-cadeaux/{document}',
+        name: 'app_gift_card_legal',
+        requirements: ['document' => 'cgv|mentions-legales|confidentialite'],
+        methods: ['GET', 'HEAD'],
+    )]
+    public function legal(string $document, Request $request): Response
+    {
+        $title = match ($document) {
+            'cgv' => 'Conditions générales de vente',
+            'mentions-legales' => 'Mentions légales',
+            'confidentialite' => 'Notice de confidentialité',
+        };
+
+        $content = $this->readLegalDocument($document);
+
+        $headers = ['Cache-Control' => 'no-store'];
+
+        if ($this->stripe->mode->value !== 'live') {
+            $headers['X-Robots-Tag'] = 'noindex, nofollow';
+        }
+
+        if ($content !== false && $request->query->getString('telecharger') === '1') {
+            $headers['Content-Type'] = 'text/plain; charset=UTF-8';
+            $headers['Content-Disposition'] = 'attachment; filename="'.$document.'.txt"';
+
+            return new Response($content, Response::HTTP_OK, $headers);
+        }
+
+        return $this->render('gift_card/legal.html.twig', [
+            'document' => $document,
+            'documentTitle' => $title,
+            'content' => $content,
+        ], new Response(
+            status: $content === false ? Response::HTTP_SERVICE_UNAVAILABLE : Response::HTTP_OK,
+            headers: $headers,
+        ));
+    }
+
+    private function readLegalDocument(string $document): string|false
+    {
+        $live = $this->stripe->mode->value === 'live';
+
+        $filename = match ($document) {
+            'cgv' => $live ? 'cgv-publiees.txt' : 'cgv-projet.txt',
+            'mentions-legales' => $live
+                ? 'mentions-legales-publiees.txt'
+                : 'mentions-legales-projet.txt',
+            'confidentialite' => $live
+                ? 'confidentialite-publiee.txt'
+                : 'confidentialite-projet.txt',
+        };
+
+        $directory = $live && $this->liveLegalDir
+            ? $this->liveLegalDir
+            : $this->getParameter('kernel.project_dir').'/docs/cartes-cadeaux';
+
+        $file = rtrim($directory, '/').'/'.$filename;
+
+        if ($live && $document === 'cgv' && $this->liveTermsFile) {
+            $file = $this->liveTermsFile;
+        }
+
+        $content = is_readable($file) ? file_get_contents($file) : false;
+
+        if ($content === false || trim($content) === '') {
+            return false;
+        }
+
+        if ($live && str_contains($content, 'NON PUBLIABLE EN L')) {
+            return false;
+        }
+
+        return $content;
     }
 
     #[Route('/cartes-cadeaux/{key}/retour', name: 'app_gift_card_checkout_return', requirements: ['key' => '[a-f0-9]{32}'], methods: ['GET'])]

@@ -67,11 +67,28 @@ final class GiftCardAdminController extends AbstractController
     #[Route('/achats', name: 'purchases', methods: ['GET'])]
     public function purchases(Request $request): Response
     {
+        $purchaseId = max(0, $request->query->getInt('achat', 0));
+
+        if ($purchaseId > 0) {
+            $payment = $this->payments->findOneBy([
+                'id' => $purchaseId,
+                'stripeMode' => $this->stripe->mode,
+            ]);
+
+            return $this->render('admin/gift_card/purchases.html.twig', [
+                'payments' => $payment !== null && $payment->getGiftCardRequestKey() !== null ? [$payment] : [],
+                'page' => 1,
+                'lastPage' => 1,
+                'purchaseId' => $purchaseId,
+            ]);
+        }
+
         $pageSize = 30;
         $lastPage = max(1, (int) ceil($this->payments->countGiftCardPurchases($this->stripe->mode) / $pageSize));
         $page = min($lastPage, max(1, $request->query->getInt('page', 1)));
 
         return $this->render('admin/gift_card/purchases.html.twig', [
+            'purchaseId' => 0,
             'payments' => $this->payments->listGiftCardPurchases($this->stripe->mode, $pageSize, ($page - 1) * $pageSize),
             'page' => $page,
             'lastPage' => $lastPage,
@@ -160,6 +177,91 @@ final class GiftCardAdminController extends AbstractController
         $this->addFlash('info', $reconciled ? 'Le paiement a été rapproché avec Stripe.' : 'Aucun paiement encaissé à rapprocher.');
 
         return $this->redirectToRoute('app_admin_gift_card_purchases', status: Response::HTTP_SEE_OTHER);
+    }
+
+    #[Route(
+        '/achats/{id}/documents/{document}',
+        name: 'contract_document',
+        requirements: ['id' => '\d+', 'document' => 'contrat|carte'],
+        methods: ['GET'],
+    )]
+    public function contractDocument(int $id, string $document, EntityManagerInterface $em): Response
+    {
+        $payment = $this->payments->findOneBy([
+            'id' => $id,
+            'stripeMode' => $this->stripe->mode,
+        ]);
+
+        if ($payment === null
+            || $payment->getStripeMode() !== $this->stripe->mode
+            || $payment->getGiftCardRequestKey() === null
+            || $payment->getStripePaymentIntentId() === null) {
+            throw $this->createNotFoundException();
+        }
+
+        $card = $payment->getGiftCard();
+
+        $headers = [
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+            'Referrer-Policy' => 'no-referrer',
+        ];
+
+        if ($document === 'carte') {
+            if ($card === null) {
+                throw $this->createNotFoundException();
+            }
+
+            $delivery = $em->find(GiftCardDelivery::class, ['card' => $card->getId()]);
+            $pdf = $delivery?->getPdf();
+
+            if ($pdf === null) {
+                throw $this->createNotFoundException();
+            }
+
+            $headers['Content-Type'] = 'application/pdf';
+            $headers['Content-Disposition'] = 'attachment; filename="carte-'.$id.'.pdf"';
+
+            return new Response($pdf, Response::HTTP_OK, $headers);
+        }
+
+        $details = $payment->getGiftCardDetails() ?? [];
+        $terms = $details['termsText'] ?? null;
+
+        if (!is_string($terms) || trim($terms) === '') {
+            throw $this->createNotFoundException('CGV historiques indisponibles.');
+        }
+
+        $timezone = new \DateTimeZone('Europe/Paris');
+        $date = static fn (?\DateTimeImmutable $value): string =>
+            $value?->setTimezone($timezone)->format('d/m/Y à H:i:s') ?? 'Non enregistrée';
+
+        $content = implode("\n", [
+            'L’EMPREINTE — COPIE DU CONTRAT',
+            'Sandrine Tribhou — Shiatsu traditionnel',
+            '',
+            'Mode : '.$payment->getStripeMode()->value,
+            'Référence de commande : '.$id,
+            'Acheteur : '.($details['purchaserName'] ?? ''),
+            'Courriel : '.($details['purchaserEmail'] ?? ''),
+            'Bénéficiaire : '.($details['recipientName'] ?? ''),
+            'Message : '.($details['message'] ?? ''),
+            'Montant de la commande : '.str_replace('.', ',', (string) $payment->getAmount()).' EUR',
+            'Frais de livraison : 0 EUR',
+            'Enregistrement de la commande : '.$date($payment->getCreatedAt()),
+            'Émission de la carte : '.$date($card?->getCreatedAt()),
+            'Expiration : '.$date($card?->getExpiresAt()),
+            'Dates et heures de Paris.',
+            'Empreinte des CGV acceptées : '.($details['termsVersion'] ?? hash('sha256', $terms)),
+            '',
+            'CONDITIONS GÉNÉRALES DE VENTE ACCEPTÉES',
+            '',
+        ])."\n".$terms;
+
+        $headers['Content-Type'] = 'text/plain; charset=UTF-8';
+        $headers['Content-Disposition'] = 'attachment; filename="contrat-'.$id.'.txt"';
+
+        return new Response($content, Response::HTTP_OK, $headers);
     }
 
     private function visiblePayment(GiftCard $card): ?Payment

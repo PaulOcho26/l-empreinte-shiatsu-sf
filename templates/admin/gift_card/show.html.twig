@@ -74,6 +74,16 @@
                 <button type="submit" class="rounded bg-zen-forest px-5 py-3 font-semibold text-white">Marquer comme utilisée</button>
             </form>
         {% endif %}
+        {% if payment and payment.stripePaymentIntentId %}
+            <div class="mt-6 flex flex-wrap gap-4">
+                {% if payment.giftCardDetails.termsText ?? '' %}
+                    <a class="underline" href="{{ path('app_admin_gift_card_contract_document', {id: payment.id, document: 'contrat'}) }}">Télécharger le contrat</a>
+                {% endif %}
+                {% if delivery and delivery.generatedAt %}
+                    <a class="underline" href="{{ path('app_admin_gift_card_contract_document', {id: payment.id, document: 'carte'}) }}">Télécharger le PDF original</a>
+                {% endif %}
+            </div>
+        {% endif %}
         <h2 class="mb-3 mt-8 text-2xl font-semibold">Journal des opérations</h2>
         {% if history %}
             <ul class="space-y-2">

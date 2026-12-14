@@ -1,0 +1,301 @@
+NOTICE DE CONFIDENTIALITÉ — CARTES CADEAUX
+Projet du 14 décembre 2026
+DOCUMENT DE TRAVAIL — NON PUBLIABLE EN L'ÉTAT
+
+
+1. RESPONSABLE DU TRAITEMENT
+
+Sandrine Tribhou — Shiatsu traditionnel
+214 route de Seysses
+31100 Toulouse — France
+
+Contact relatif aux données personnelles :
+tse-ki@sandrinetribhou-shiatsu.fr
+
+[Identité juridique et coordonnées officielles
+à confirmer.]
+
+
+2. CHAMP D'APPLICATION
+
+La présente notice concerne les traitements
+de données personnelles liés à la boutique
+de cartes cadeaux, depuis la consultation
+du site jusqu'à l'utilisation de la carte
+et au traitement des éventuelles réclamations.
+
+Elle concerne les acheteurs, les bénéficiaires
+des cartes cadeaux et les visiteurs du site.
+
+
+3. DONNÉES TRAITÉES
+
+Les données susceptibles d'être traitées sont :
+
+- Nom et adresse électronique de l'acheteur.
+- Nom du bénéficiaire de la carte cadeau.
+- Message éventuel de personnalisation.
+- Montant, référence et état de la commande.
+- Dates d'achat, d'émission et de validité.
+- Références et informations relatives au paiement.
+- Conditions générales de vente acceptées.
+- Informations relatives à l'utilisation,
+  aux rétractations et aux remboursements.
+- Correspondances avec la praticienne.
+- Données techniques nécessaires à la sécurité
+  et au fonctionnement de la boutique.
+
+Les informations bancaires nécessaires
+au paiement sont saisies sur l'interface Stripe.
+
+[Confirmer les données effectivement collectées,
+les champs obligatoires et l'absence de stockage
+des numéros complets de carte bancaire et CVC.]
+
+Il est demandé de ne transmettre aucune donnée
+médicale, information de santé ou autre donnée
+sensible dans les champs de personnalisation
+et les formulaires de la boutique.
+
+
+4. FINALITÉS ET BASES LÉGALES
+
+4.1. Exécution du contrat
+Article 6, paragraphe 1, point b du RGPD.
+
+- Gestion des commandes et des paiements.
+- Émission et livraison des cartes cadeaux.
+- Gestion de leur utilisation.
+- Assistance et service après-vente.
+
+Cette base concerne les traitements nécessaires
+au contrat conclu avec l'acheteur.
+
+4.2. Respect des obligations légales
+Article 6, paragraphe 1, point c du RGPD.
+
+- Obligations comptables et fiscales.
+- Conservation légale des contrats.
+- Gestion des droits des consommateurs,
+  notamment du droit de rétractation.
+- Respect des obligations relatives
+  à la protection des données personnelles.
+
+4.3. Intérêts légitimes
+Article 6, paragraphe 1, point f du RGPD.
+
+- Sécurité des systèmes informatiques.
+- Prévention des fraudes et des abus.
+- Gestion et défense des droits en cas de litige.
+- Personnalisation des cartes destinées
+  à un bénéficiaire autre que l'acheteur.
+
+[Documenter la nécessité et la mise en balance
+de ces intérêts avec les droits des personnes.]
+
+
+5. DONNÉES DES BÉNÉFICIAIRES
+
+Les informations relatives au bénéficiaire
+peuvent être communiquées par l'acheteur
+lors de la personnalisation de la carte.
+
+Elles sont destinées à permettre la préparation,
+l'identification et l'utilisation du cadeau.
+
+L'acheteur est invité à communiquer
+la présente notice au bénéficiaire.
+
+[Organiser l'information effective du bénéficiaire
+dans les conditions et délais de l'article 14
+du RGPD, notamment au moyen du document transmis.
+
+Vérifier si une exception à l'information
+individuelle est applicable et la documenter.
+La simple publication de cette notice ne dispense
+pas automatiquement de cette obligation.]
+
+
+6. CARACTÈRE OBLIGATOIRE DES INFORMATIONS
+
+Les champs indispensables à l'achat et à la
+livraison sont identifiés dans le formulaire.
+
+L'absence de certaines informations peut empêcher
+la réalisation de la commande ou son traitement.
+
+Les informations facultatives ne conditionnent
+pas l'achat d'une carte cadeau.
+
+[Aligner ces indications sur les formulaires
+effectivement utilisés.]
+
+
+7. DESTINATAIRES DES DONNÉES
+
+Selon les besoins et leurs habilitations,
+les destinataires peuvent comprendre :
+
+- Sandrine Tribhou.
+- Les intervenants techniques autorisés.
+- PlanetHoster, pour l'hébergement et la messagerie.
+- Stripe, pour le paiement et la prévention
+  de la fraude.
+- Les professionnels chargés de la comptabilité.
+- Le médiateur et les autorités compétentes,
+  lorsque leur intervention le justifie.
+
+Les destinataires ne doivent recevoir que
+les données nécessaires à leurs missions.
+
+Aucune commercialisation des données personnelles
+ni prospection publicitaire n'est prévue
+dans le cadre de ce parcours d'achat.
+
+[Vérifier les destinataires réels, leurs rôles,
+les engagements de confidentialité et les contrats
+de sous-traitance applicables.]
+
+
+8. TRANSFERTS INTERNATIONAUX
+
+Certains prestataires peuvent traiter des données
+en dehors de l'Espace économique européen.
+
+Ces traitements doivent respecter les conditions
+prévues par le chapitre V du RGPD.
+
+La politique de confidentialité de Stripe
+est accessible à l'adresse :
+
+https://stripe.com/fr/privacy
+
+[Identifier les pays concernés, les entités
+contractantes et les mécanismes de transfert.
+
+Préciser les décisions d'adéquation ou garanties
+applicables ainsi que les moyens d'en obtenir
+une copie, lorsque cela est nécessaire.]
+
+
+9. DURÉES DE CONSERVATION
+
+Les données sont conservées pendant la durée
+nécessaire aux finalités de leur traitement.
+
+Les données nécessaires à la gestion des cartes
+sont conservées pendant la relation contractuelle,
+puis, lorsque cela est justifié, en archivage
+à accès restreint.
+
+Les documents comptables sont conservés pendant
+la durée légale applicable.
+
+Les contrats électroniques d'un montant égal
+ou supérieur à 120 euros sont conservés pendant
+la durée imposée par le Code de la consommation.
+
+Les informations nécessaires à la défense
+des droits sont conservées selon les délais
+de prescription applicables.
+
+Les données techniques et les commandes
+abandonnées font l'objet de durées limitées,
+adaptées à leur finalité.
+
+[Définir et mettre en oeuvre les durées exactes
+par catégorie : commandes, cartes, rétractations,
+archives, événements Stripe, courriels,
+journaux techniques et sauvegardes.
+
+Ne pas annoncer de suppression automatique
+avant sa mise en oeuvre effective.]
+
+
+10. DROITS DES PERSONNES
+
+Dans les conditions prévues par le RGPD,
+les personnes concernées disposent notamment
+des droits suivants :
+
+- Accès à leurs données.
+- Rectification.
+- Effacement.
+- Limitation du traitement.
+- Opposition.
+- Portabilité.
+
+Lorsque le traitement repose sur le consentement,
+celui-ci peut être retiré à tout moment,
+sans remettre en cause la licéité du traitement
+antérieur à ce retrait.
+
+Ces droits peuvent être exercés auprès de :
+
+tse-ki@sandrinetribhou-shiatsu.fr
+
+Un justificatif d'identité ne peut être demandé
+que lorsque cela est nécessaire et proportionné.
+
+Une réponse est apportée dans les délais
+prévus par le RGPD.
+
+Les personnes concernées peuvent également
+introduire une réclamation auprès de la CNIL :
+
+https://www.cnil.fr/
+
+
+11. COOKIES ET AUTRES TRACEURS
+
+Les traceurs strictement nécessaires au
+fonctionnement et à la sécurité du service
+peuvent être utilisés sans consentement préalable,
+dans les conditions prévues par la réglementation.
+
+Les autres traceurs soumis au consentement
+ne peuvent être utilisés sans accord préalable.
+
+[Inventorier les traceurs réellement utilisés,
+leurs finalités et leurs durées de conservation.
+
+Vérifier séparément le parcours Symfony
+et l'interface de paiement Stripe.]
+
+
+12. DÉCISIONS AUTOMATISÉES
+
+L'automatisation de la confirmation du paiement,
+de l'émission et de la livraison des cartes
+ne constitue pas, à elle seule, une décision
+automatisée au sens de l'article 22 du RGPD.
+
+[Vérifier l'existence éventuelle de décisions
+automatisées produisant des effets juridiques
+ou affectant significativement les personnes,
+notamment dans les traitements antifraude.]
+
+
+13. SÉCURITÉ DES DONNÉES
+
+Des mesures techniques et organisationnelles
+appropriées doivent protéger les données
+contre les accès non autorisés, les pertes,
+les modifications et les divulgations.
+
+L'accès aux données est limité aux personnes
+habilitées, selon les nécessités de leurs missions.
+
+[Contrôler les mesures effectives, les procédures
+de sauvegarde, de restauration et de gestion
+des violations de données.]
+
+
+14. ACTUALISATION DE LA NOTICE
+
+La présente notice est actualisée lorsque
+les traitements ou les obligations applicables
+évoluent.
+
+[Date d'entrée en vigueur à renseigner
+lors de la publication définitive.]

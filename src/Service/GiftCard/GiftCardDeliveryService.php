@@ -223,6 +223,10 @@ final class GiftCardDeliveryService
         $from = new Address($this->mailFrom, 'L’Empreinte – Sandrine Tribhou');
         $address = $from->getAddress();
         $domain = substr($address, strrpos($address, '@') + 1);
+        $timezone = new \DateTimeZone('Europe/Paris');
+        $baseUrl = $this->stripe->returnBaseUrl();
+        $terms = $payment->getGiftCardDetails()['termsText'] ?? null;
+
         $email = (new TemplatedEmail())
             ->from($from)
             ->to($card->getPurchaserEmail())
@@ -231,9 +235,17 @@ final class GiftCardDeliveryService
             ->context([
                 'purchaserName' => $card->getPurchaserName(),
                 'recipientName' => $card->getRecipientName(),
+                'amount' => str_replace('.', ',', (string) $card->getAmount()),
+                'purchaseReference' => $payment->getId(),
+                'cardReference' => $card->getCode(),
+                'issuedAt' => $card->getCreatedAt()?->setTimezone($timezone)->format('d/m/Y à H:i'),
+                'expiresAt' => $card->getExpiresAt()?->setTimezone($timezone)->format('d/m/Y à H:i'),
+                'withdrawalUrl' => $baseUrl.'/cartes-cadeaux/retractation',
+                'privacyUrl' => $baseUrl.'/cartes-cadeaux/confidentialite',
+                'hasTerms' => is_string($terms) && $terms !== '',
+                'testMode' => !$this->stripe->mode->isLive(),
             ])
             ->attach($pdf, 'carte-cadeau-l-empreinte.pdf', 'application/pdf');
-        $terms = $payment->getGiftCardDetails()['termsText'] ?? null;
         if (is_string($terms) && $terms !== '') {
             $email->attach($terms, 'conditions-generales-de-vente.txt', 'text/plain; charset=UTF-8');
         }
