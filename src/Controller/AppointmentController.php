@@ -13,6 +13,9 @@ use Symfony\Component\Routing\Attribute\Route;
 
 final class AppointmentController extends AbstractController
 {
+    private const BOOKING_DAYS = 10;
+    private const BOOKING_TIMES = ['09:00', '10:30', '14:00', '15:30', '17:00'];
+
     #[Route('/reserver/{id}', name: 'app_appointment_new', defaults: ['id' => null])]
     public function new(?Treatment $treatment, Request $request, EntityManagerInterface $entityManager): Response
     {
@@ -24,7 +27,7 @@ final class AppointmentController extends AbstractController
         $appointmentRepo = $entityManager->getRepository(Appointment::class);
         $duration = $treatment ? $treatment->getDuration() : 60;
 
-        for ($i = 0; $i < 10; $i++) {
+        for ($i = 0; $i < self::BOOKING_DAYS; $i++) {
             $currentDate = (clone $today)->add(new \DateInterval("P{$i}D"));
 
             if ($currentDate->format('N') == 7) {
@@ -32,7 +35,7 @@ final class AppointmentController extends AbstractController
             }
 
             $dayData = ['date' => $currentDate, 'slots' => []];
-            $theoreticalSlots = ['09:00', '10:30', '14:00', '15:30', '17:00'];
+            $theoreticalSlots = self::BOOKING_TIMES;
 
             foreach ($theoreticalSlots as $time) {
                 $slotDateTime = clone $currentDate;
@@ -62,7 +65,14 @@ final class AppointmentController extends AbstractController
         if ($form->isSubmitted() && $form->isValid()) {
             $requestedDate = $appointment->getDateTime();
             $selectedTreatment = $appointment->getTreatment();
-            $submittedDuration = $selectedTreatment->getDuration();
+            $submittedDuration = $selectedTreatment?->getDuration();
+
+            if (!$selectedTreatment || !$selectedTreatment->isActive()
+                || $submittedDuration === null || $submittedDuration <= 0) {
+                $this->addFlash('error', 'Veuillez sélectionner un soin disponible.');
+
+                return $this->redirectToRoute('app_appointment_new');
+            }
             if ($requestedDate <= $now) {
                 $this->addFlash('error', 'Ce créneau est déjà passé.');
 
@@ -79,20 +89,47 @@ final class AppointmentController extends AbstractController
                 ]);
             }
 
-            if (!$appointmentRepo->isSlotAvailable($requestedDate, $submittedDuration)) {
-                $this->addFlash('error', 'Ce créneau est déjà habité.');
+            if ($requestedDate >= (clone $today)->modify('+' . self::BOOKING_DAYS . ' days')
+                || !in_array($requestedDate->format('H:i'), self::BOOKING_TIMES, true)
+                || $requestedDate->format('s.u') !== '00.000000') {
+                $this->addFlash('error', 'Ce créneau ne figure pas dans le calendrier de réservation.');
 
                 return $this->redirectToRoute('app_appointment_new', [
-                    'id' => $treatment?->getId(),
+                    'id' => $selectedTreatment->getId(),
                 ]);
             }
 
-            $appointment
-                ->setPatient($this->getUser())
-                ->setStatus('EN ATTENTE');
+            $reserved = $entityManager->wrapInTransaction(
+                function (EntityManagerInterface $em) use (
+                    $appointment,
+                    $appointmentRepo,
+                    $requestedDate,
+                    $submittedDuration
+                ): bool {
+                    $appointmentRepo->lockForBooking();
 
-            $entityManager->persist($appointment);
-            $entityManager->flush();
+                    if (!$appointmentRepo->isSlotAvailable($requestedDate, $submittedDuration)) {
+                        return false;
+                    }
+
+                    $appointment
+                        ->setPatient($this->getUser())
+                        ->setDurationMinutes($submittedDuration)
+                        ->setStatus('EN ATTENTE');
+
+                    $em->persist($appointment);
+
+                    return true;
+                }
+            );
+
+            if (!$reserved) {
+                $this->addFlash('error', 'Ce créneau est déjà habité.');
+
+                return $this->redirectToRoute('app_appointment_new', [
+                    'id' => $selectedTreatment->getId(),
+                ]);
+            }
 
             $this->addFlash('success', 'Votre demande de rendez-vous a bien été transmise à Sandrine.');
 

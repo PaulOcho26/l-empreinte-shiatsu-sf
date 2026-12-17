@@ -28,7 +28,27 @@ class Appointment
     private ?User $patient = null;
 
     #[ORM\ManyToOne(inversedBy: 'appointments')]
+    #[Assert\NotNull(message: 'Veuillez sélectionner un soin.')]
     private ?Treatment $treatment = null;
+
+    #[ORM\Column]
+    private ?int $durationMinutes = null;
+
+    public function getDurationMinutes(): ?int
+    {
+        return $this->durationMinutes;
+    }
+
+    public function setDurationMinutes(int $durationMinutes): static
+    {
+        if ($durationMinutes <= 0) {
+            throw new \InvalidArgumentException('Durée invalide.');
+        }
+
+        $this->durationMinutes = $durationMinutes;
+
+        return $this;
+    }
 
     public function getId(): ?Uuid
     {
