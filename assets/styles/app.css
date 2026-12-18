@@ -69,8 +69,29 @@
 }
 
 /* L'affichage au survol */
-.lexicon-trigger:hover .lexicon-bubble {
+.lexicon-trigger:hover .lexicon-bubble,
+.lexicon-trigger:focus-visible .lexicon-bubble {
     visibility: visible;
     opacity: 1;
     transform: translateX(-50%) translateY(-10px);
+}
+
+/* Lexique : adaptation aux écrans mobiles */
+@media (max-width: 640px), (hover: none) {
+    .lexicon-bubble {
+        position: fixed;
+        bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+        left: 50%;
+        width: min(320px, calc(100vw - 2rem));
+        max-height: 60dvh;
+        box-sizing: border-box;
+        overflow-wrap: anywhere;
+        overflow-y: auto;
+        pointer-events: auto;
+        overscroll-behavior: contain;
+    }
+
+    .lexicon-bubble::after {
+        display: none;
+    }
 }
