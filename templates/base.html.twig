@@ -30,10 +30,10 @@
         {# HEADER MASTER #}
         <header class="fixed top-0 w-full z-[100] bg-zen-sand/95 backdrop-blur-md border-b border-zen-ink/5">
 
-            <nav class="max-w-[1440px] mx-auto px-4 md:px-8 h-20 flex items-center justify-between gap-3 font-eb-garamond">
+            <nav class="max-w-[1440px] mx-auto px-3 sm:px-4 md:px-8 h-20 flex items-center justify-between gap-2 sm:gap-3 font-eb-garamond">
 
                 {# LOGO #}
-                <a href="{{ path('app_home') }}" class="text-xl font-cormorant italic tracking-widest uppercase text-zen-ink flex-none whitespace-nowrap">
+                <a href="{{ path('app_home') }}" class="text-base sm:text-xl font-cormorant italic tracking-[0.08em] sm:tracking-widest uppercase text-zen-ink flex-none whitespace-nowrap">
                     L'Empreinte
                 </a>
 
@@ -81,16 +81,16 @@
                 </div>
 
                 {# BOUTON RÉSERVER #}
-                <a href="{{ path('app_appointment_new') }}" class="flex-none border border-zen-ink text-zen-ink px-3 sm:px-6 py-2.5 text-[10px] font-bold uppercase tracking-widest rounded-full hover:bg-zen-ink hover:text-zen-sand transition-all whitespace-nowrap">
+                <a href="{{ path('app_appointment_new') }}" class="flex-none border border-zen-ink text-zen-ink px-2.5 sm:px-6 py-2.5 text-[10px] font-bold uppercase tracking-[0.08em] sm:tracking-widest rounded-full hover:bg-zen-ink hover:text-zen-sand transition-all whitespace-nowrap">
                     Réserver
                 </a>
 
                 {# NAVIGATION MOBILE ET TABLETTE #}
                 <details class="xl:hidden flex-none">
 
-                    <summary class="cursor-pointer list-none text-zen-ink flex items-center gap-1">
+                    <summary aria-label="Menu de navigation" class="cursor-pointer list-none text-zen-ink flex items-center justify-center gap-1 min-h-11 min-w-11">
                         <span class="text-xl" aria-hidden="true">☰</span>
-                        <span class="text-xs uppercase">Menu</span>
+                        <span class="hidden min-[360px]:inline text-xs uppercase">Menu</span>
                     </summary>
 
                     <div class="absolute inset-x-0 top-full bg-zen-sand border-b border-zen-ink/10 shadow-lg px-6 py-6 max-h-[calc(100dvh-5rem)] overflow-y-auto">
