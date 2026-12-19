@@ -49,8 +49,7 @@ class ArticleRepository extends ServiceEntityRepository
     public function findBySearch(string $query): array
     {
         return $this->createQueryBuilder('a')
-            ->where('a.title LIKE :q')
-            ->orWhere('a.content LIKE :q')
+            ->where('(a.title LIKE :q OR a.content LIKE :q)')
             // Correction : on utilise les noms des propriétés PHP (CamelCase)
             ->andWhere('a.isPublished = true') 
             ->setParameter('q', '%' . $query . '%')

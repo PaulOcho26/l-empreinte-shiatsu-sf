@@ -9,6 +9,27 @@ use Doctrine\ORM\Mapping as ORM;
 #[ORM\Entity(repositoryClass: ArticleRepository::class)]
 class Article
 {
+    public const SECTION_SANCTUARY = 'sanctuary';
+    public const SECTION_BLOG = 'blog';
+
+    #[ORM\Column(length: 20, options: ['default' => 'sanctuary'])]
+    private string $section = self::SECTION_SANCTUARY;
+
+    public function getSection(): string
+    {
+        return $this->section;
+    }
+
+    public function setSection(string $section): static
+    {
+        if (!in_array($section, [self::SECTION_SANCTUARY, self::SECTION_BLOG], true)) {
+            throw new \InvalidArgumentException('Section inconnue.');
+        }
+
+        $this->section = $section;
+        return $this;
+    }
+
     #[ORM\Id]
     #[ORM\GeneratedValue]
     #[ORM\Column]

@@ -3,16 +3,16 @@
 {% block title %}Recherche | L'EMPREINTE{% endblock %}
 
 {% block body %}
-<main class="max-w-[1440px] mx-auto px-[150px] pt-32 pb-32 min-h-screen">
+<main class="max-w-[1440px] mx-auto px-6 sm:px-10 lg:px-16 xl:px-[150px] pt-12 xl:pt-32 pb-20 min-h-screen">
     
     <header class="mb-20">
-        <h1 class="text-5xl font-cormorant italic text-zen-ink">
+        <h1 class="text-3xl lg:text-5xl [overflow-wrap:anywhere] font-cormorant italic text-zen-ink">
             Résultats pour : <span class="text-zen-forest">"{{ query }}"</span>
         </h1>
         <div class="h-[0.5px] w-48 bg-zen-forest/30 mt-4"></div>
     </header>
 
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-24">
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-10 xl:gap-24">
         
         {# SECTION LEXIQUE #}
         <section class="space-y-12">
@@ -37,12 +37,12 @@
         {# SECTION ARTICLES #}
         <section class="space-y-12">
             <h2 class="text-xs uppercase tracking-[0.4em] text-zen-ink/40 font-medium border-b border-zen-ink/5 pb-4">
-                Dans le Sanctuaire
+                Dans le Sanctuaire et le Blog
             </h2>
             
             <div class="space-y-10">
                 {% for article in articles %}
-                    <a href="{{ path('app_sanctuary_show', { 'slug': article.slug }) }}" class="block group">
+                    <a href="{{ path(article.section == 'blog' ? 'app_blog_show' : 'app_sanctuary_show', {slug: article.slug}) }}" class="block group">
                         <h3 class="text-2xl font-cormorant italic text-zen-ink group-hover:text-zen-forest transition-colors mb-2">
                             {{ article.title }}
                         </h3>

@@ -15,7 +15,7 @@ final class SearchController extends AbstractController
     public function index(Request $request, LexiconRepository $lexiconRepo, ArticleRepository $articleRepo): Response
     {
         // On récupère le mot tapé dans l'URL (ex: ?q=qi)
-        $query = $request->query->get('q', '');
+        $query = trim($request->query->getString('q'));
         
         $resultsLexicon = [];
         $resultsArticles = [];
@@ -27,7 +27,7 @@ final class SearchController extends AbstractController
 
         return $this->render('search/index.html.twig', [
             'query' => $query,
-                'lexicon' => $resultsLexicon,
+                'lexicons' => $resultsLexicon,
             'articles' => $resultsArticles,
         ]);
     }

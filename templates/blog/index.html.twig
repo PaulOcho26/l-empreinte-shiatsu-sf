@@ -1,0 +1,21 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Le Blog | L'Empreinte{% endblock %}
+
+{% block body %}
+<main class="max-w-6xl mx-auto px-6 sm:px-10 pt-12 lg:pt-24 pb-24">
+    <h1 class="font-cormorant italic text-4xl sm:text-6xl text-center mb-16">Le Blog</h1>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-10 lg:gap-16">
+        {% for article in articles %}
+            <article class="min-w-0 border-b border-zen-forest/20 pb-8">
+                <p class="text-xs tracking-widest text-zen-forest mb-4">{{ article.createdAt|date('d.m.Y') }}</p>
+                <h2 class="font-cormorant italic text-3xl mb-5 [overflow-wrap:anywhere]">{{ article.title }}</h2>
+                <p class="font-eb-garamond text-lg leading-relaxed mb-6">{{ article.content|striptags|slice(0, 220) }}…</p>
+                <a class="text-zen-forest border-b border-zen-forest pb-1" href="{{ path('app_blog_show', {slug: article.slug}) }}">Lire l'article</a>
+            </article>
+        {% else %}
+            <p class="md:col-span-2 text-center font-eb-garamond italic text-xl">Les articles seront bientôt disponibles.</p>
+        {% endfor %}
+    </div>
+</main>
+{% endblock %}
