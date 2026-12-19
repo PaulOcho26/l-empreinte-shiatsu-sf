@@ -3,7 +3,7 @@
 {% block title %}{{ lexicon.term }} | L'Empreinte Shiatsu{% endblock %}
 
 {% block body %}
-<main class="bg-zen-sand min-h-screen pt-32 pb-20 px-6">
+<main class="bg-zen-sand min-h-screen pt-12 lg:pt-32 pb-20 px-6">
     <div class="max-w-6xl mx-auto">
         {# Fil d'Ariane Minimaliste #}
         <div class="mb-16">
@@ -13,17 +13,17 @@
             </a>
         </div>
 
-        <div class="flex flex-col md:flex-row gap-12 lg:gap-24">
+        <div class="flex flex-col lg:flex-row gap-8 lg:gap-24">
             {# Bloc Gauche : Le Titre (Chicane Haute) #}
-            <div class="md:w-1/3">
-                <h1 class="font-cormorant text-6xl lg:text-8xl text-zen-forest italic leading-none sticky top-32">
+            <div class="lg:w-1/3 min-w-0">
+                <h1 class="font-cormorant text-4xl sm:text-5xl lg:text-7xl xl:text-8xl text-zen-forest italic leading-none lg:sticky lg:top-32 [overflow-wrap:anywhere]">
                     {{ lexicon.term }}
                 </h1>
             </div>
 
             {# Bloc Droit : La Définition (Chicane Basse) #}
-            <div class="md:w-2/3 md:mt-24">
-                <div class="bg-white/20 backdrop-blur-sm border border-zen-ink/5 p-8 lg:p-16 shadow-sm">
+            <div class="lg:w-2/3 lg:mt-24 min-w-0">
+                <div class="bg-white/20 backdrop-blur-sm border border-zen-ink/5 p-5 sm:p-8 xl:p-16 shadow-sm">
                     <p class="font-eb-garamond text-xl lg:text-2xl text-zen-ink leading-relaxed first-letter:text-5xl first-letter:font-cormorant first-letter:text-zen-forest first-letter:mr-3">
                         {{ lexicon.definition }}
                     </p>
@@ -34,7 +34,7 @@
                         <p class="font-cormorant italic text-zen-ink/70 text-lg">
                             "Le geste juste naît de la compréhension."
                         </p>
-                        <a href="{{ path('app_appointment_new') }}" class="px-8 py-4 bg-zen-forest text-white font-eb-garamond uppercase tracking-[0.2em] text-xs hover:bg-zen-ink transition-all duration-500 font-bold">
+                        <a href="{{ path('app_appointment_new') }}" class="w-full sm:w-auto text-center px-5 lg:px-8 py-4 bg-zen-forest text-white font-eb-garamond uppercase tracking-[0.2em] text-xs hover:bg-zen-ink transition-all duration-500 font-bold">
                             Réserver un soin
                         </a>
                     </div>
