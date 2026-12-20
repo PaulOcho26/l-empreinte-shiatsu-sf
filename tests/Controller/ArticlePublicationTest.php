@@ -59,6 +59,9 @@ final class ArticlePublicationTest extends WebTestCase
 
             $client->request('GET', '/blog');
             self::assertResponseIsSuccessful();
+            self::assertSelectorExists('header nav a[href="/soins"]');
+            self::assertSelectorNotExists('header nav a[href="/admin/soins"]');
+            self::assertSelectorExists('footer nav a[href="/blog"]');
             self::assertSelectorTextContains('main', $prefix.'-blog-public');
             self::assertSelectorTextNotContains('main', $prefix.'-blog-brouillon');
             self::assertSelectorTextNotContains('main', $prefix.'-sanctuaire-public');

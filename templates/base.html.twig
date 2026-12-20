@@ -180,6 +180,29 @@
                     <a class="underline" href="{{ path('app_gift_card_legal', {document: 'confidentialite'}) }}">Confidentialité</a>
                     <a class="underline" href="{{ path('app_gift_card_withdrawal') }}">Exercer mon droit de rétractation</a>
                 </footer>
+            {% elseif not (app.request.pathInfo starts with '/admin') %}
+                <footer class="border-t border-zen-ink/10">
+                    <div class="max-w-[1440px] mx-auto px-6 sm:px-10 lg:px-16 py-12 grid grid-cols-1 md:grid-cols-2 gap-10">
+                        <div>
+                            <a href="{{ path('app_home') }}" class="font-cormorant italic text-2xl text-zen-ink">
+                                L’Empreinte
+                            </a>
+                            <p class="mt-3 font-eb-garamond text-zen-ink/70">
+                                Shiatsu &amp; médecine traditionnelle chinoise
+                            </p>
+                        </div>
+
+                        <nav aria-label="Navigation de pied de page" class="grid grid-cols-2 sm:grid-cols-3 gap-x-6 gap-y-4 text-sm font-eb-garamond text-zen-ink/80">
+                            <a href="{{ path('app_home') }}">Accueil</a>
+                            <a href="{{ path('app_soins_public') }}">Soins</a>
+                            <a href="{{ path('app_sanctuary_index') }}">Sanctuaire</a>
+                            <a href="{{ path('app_blog_index') }}">Blog</a>
+                            <a href="{{ path('app_lexicon_index') }}">Lexique</a>
+                            <a href="{{ path('app_exchange_init') }}">Contact</a>
+                            <a href="{{ path('app_appointment_new') }}" class="text-zen-forest">Réserver</a>
+                        </nav>
+                    </div>
+                </footer>
             {% endif %}
         </div>
 
