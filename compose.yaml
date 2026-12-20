@@ -16,6 +16,8 @@ services:
     depends_on:
       - database
   worker:
+    healthcheck:
+      disable: true
     build:
       context: .
       dockerfile: Dockerfile
