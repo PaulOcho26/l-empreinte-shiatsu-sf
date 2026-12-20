@@ -14,7 +14,7 @@
             <article class="min-w-0 border-b border-zen-forest/20 pb-8">
                 <p class="text-xs tracking-widest text-zen-forest mb-4">{{ article.createdAt|date('d.m.Y') }}</p>
                 <h2 class="font-cormorant italic text-3xl mb-5 [overflow-wrap:anywhere]">{{ article.title }}</h2>
-                <p class="font-eb-garamond text-lg leading-relaxed mb-6">{{ article.content|article_excerpt(article.title, 220) }}</p>
+                <p class="blog-excerpt font-eb-garamond text-lg leading-relaxed mb-6">{{ article.content|article_excerpt(article.title, 220) }}</p>
                 <a class="text-zen-forest border-b border-zen-forest pb-1" href="{{ path('app_blog_show', {slug: article.slug}) }}">Lire l'article</a>
             </article>
         {% else %}

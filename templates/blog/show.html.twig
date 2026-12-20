@@ -13,8 +13,8 @@
         <h1 class="font-cormorant italic text-4xl lg:text-6xl [overflow-wrap:anywhere]">{{ article.title }}</h1>
         <p class="mt-5 text-sm text-zen-ink/60">{{ article.authorName }} — {{ article.createdAt|date('d.m.Y') }}</p>
     </header>
-    <div class="editorial-reading font-eb-garamond text-xl leading-relaxed [overflow-wrap:anywhere] [&_p]:my-5 [&_h2]:text-3xl [&_h2]:mt-8 [&_h3]:text-2xl [&_a]:underline [&_a]:text-zen-forest [&_img]:max-w-full [&_img]:h-auto [&_ul]:list-disc [&_ol]:list-decimal [&_li]:ml-6">
-        {{ article.content|sanitize_html('app.blog_sanitizer') }}
+    <div class="editorial-reading blog-reading font-eb-garamond text-xl leading-relaxed [overflow-wrap:anywhere] [&_p]:my-5 [&_h2]:text-3xl [&_h2]:mt-8 [&_h3]:text-2xl [&_a]:underline [&_a]:text-zen-forest [&_img]:max-w-full [&_img]:h-auto [&_ul]:list-disc [&_ol]:list-decimal [&_li]:ml-6">
+        {{ article.content|blog_article_body(article.title)|sanitize_html('app.blog_sanitizer') }}
     </div>
 </main>
 {% endblock %}

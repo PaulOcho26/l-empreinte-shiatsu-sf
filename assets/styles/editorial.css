@@ -75,3 +75,11 @@
 .editorial-page .text-zen-forest {
     color: #59663e;
 }
+
+.editorial-page .blog-excerpt {
+    font-size: 1.1875rem;
+}
+
+.blog-reading > p:first-child > strong > em {
+    font-weight: 400;
+}
