@@ -26,7 +26,7 @@
                 <div class="{{ loop.index is even ? 'text-right' : '' }}">
                     <p class="text-[10px] uppercase tracking-widest text-zen-ink/40 mb-2">{{ article.createdAt|date('d . m . Y') }} — {{ article.category }}</p>
                     <h2 class="font-cormorant text-3xl text-zen-ink italic mb-4 group-hover:text-zen-forest transition-colors">{{ article.title }}</h2>
-                    <p class="font-eb-garamond text-zen-ink/60 leading-relaxed mb-6 line-clamp-3 italic">{{ article.content|striptags|slice(0, 150) }}...</p>
+                    <p class="font-eb-garamond text-zen-ink/60 leading-relaxed mb-6 line-clamp-3 italic">{{ article.content|article_excerpt(article.title, 150) }}</p>
                     <a href="{{ path('app_sanctuary_show', {slug: article.slug}) }}" class="inline-block border-b border-zen-forest/20 pb-1 text-[10px] uppercase tracking-widest font-bold text-zen-forest hover:border-zen-forest transition-all">Lire l'enseignement</a>
                 </div>
             </article>

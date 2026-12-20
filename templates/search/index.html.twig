@@ -47,7 +47,7 @@
                             {{ article.title }}
                         </h3>
                         <p class="font-eb-garamond text-sm text-zen-ink/50 line-clamp-2">
-                            {{ article.content|striptags|slice(0, 150) }}...
+                            {{ article.content|article_excerpt(article.title, 150) }}
                         </p>
                     </a>
                 {% else %}
