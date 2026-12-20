@@ -1,0 +1,77 @@
+@font-face {
+    font-family: "Empreinte Cormorant";
+    src: url("../fonts/editorial/CormorantGaramond-MediumItalic.woff2") format("woff2");
+    font-style: italic;
+    font-weight: 500;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: "Empreinte Garamond";
+    src: url("../fonts/editorial/EBGaramond-Regular.woff2") format("woff2");
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: "Empreinte Garamond";
+    src: url("../fonts/editorial/EBGaramond-Italic.woff2") format("woff2");
+    font-style: italic;
+    font-weight: 400;
+    font-display: swap;
+}
+
+.editorial-page {
+    --font-cormorant: "Empreinte Cormorant", Georgia, serif;
+    --font-eb-garamond: "Empreinte Garamond", Georgia, serif;
+    font-family: var(--font-eb-garamond);
+    color: #2d2926;
+}
+
+.editorial-page h1 {
+    font-family: var(--font-cormorant);
+    font-size: clamp(2.4rem, 1.6rem + 3vw, 3.75rem);
+    font-weight: 500;
+    font-style: italic;
+    line-height: 1.13;
+    overflow-wrap: anywhere;
+}
+
+.editorial-page .editorial-reading {
+    max-width: 68ch;
+    margin-inline: auto;
+    font-family: var(--font-eb-garamond);
+    font-size: clamp(1.25rem, 1.15rem + 0.35vw, 1.375rem);
+    line-height: 1.65;
+    font-style: normal;
+    text-align: left;
+    color: #2d2926;
+}
+
+.editorial-reading p {
+    margin-block: 1em;
+    text-align: left;
+}
+
+.editorial-reading h2,
+.editorial-reading h3 {
+    font-family: var(--font-cormorant);
+    font-style: italic;
+    font-weight: 500;
+    line-height: 1.25;
+    margin-top: 1.5em;
+    margin-bottom: 0.6em;
+}
+
+.editorial-reading img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    margin-inline: auto;
+}
+
+.editorial-page a,
+.editorial-page .text-zen-forest {
+    color: #59663e;
+}

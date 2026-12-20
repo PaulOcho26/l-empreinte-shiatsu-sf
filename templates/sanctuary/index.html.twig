@@ -2,8 +2,12 @@
 
 {% block title %}Le Sanctuaire | L'Empreinte Shiatsu{% endblock %}
 
+{% block stylesheets %}
+    <link rel="stylesheet" href="{{ asset('styles/editorial.css') }}">
+{% endblock %}
+
 {% block body %}
-<main class="bg-zen-sand min-h-screen pt-32 pb-20 px-6">
+<main class="editorial-page bg-zen-sand min-h-screen pt-32 pb-20 px-6">
     <div class="max-w-[1140px] mx-auto text-center mb-24">
         <span class="text-[10px] uppercase tracking-[0.4em] text-zen-forest font-bold">Espace de Transmission</span>
         <h1 class="font-cormorant text-6xl lg:text-7xl text-zen-ink italic mt-4">Le Sanctuaire</h1>
@@ -11,7 +15,7 @@
     </div>
 
     {# BLOC INTRODUCTIF INTERACTIF AJOUTÉ #}
-    <div class="max-w-3xl mx-auto mb-32 font-eb-garamond text-xl text-zen-ink/80 leading-relaxed text-justify italic">
+    <div class="max-w-3xl mx-auto mb-32 font-eb-garamond text-xl text-zen-ink/80 leading-relaxed text-left italic">
         {{ introLinked|raw }}
     </div>
 
