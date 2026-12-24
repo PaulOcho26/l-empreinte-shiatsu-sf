@@ -66,12 +66,21 @@ final class StripeConfiguration
         return $secret;
     }
 
-    public function returnBaseUrl(): string
+    public function returnBaseUrl(?string $override = null): string
     {
-        $base = rtrim($this->testFallback($this->baseUrl, $this->legacyTestBaseUrl), '/');
-        $origin = $this->mode->isLive() ? 'https://[a-zA-Z0-9.-]+' : '(?:https://[a-zA-Z0-9.-]+|http://(?:localhost|127\.0\.0\.1))';
-        if (!preg_match('#\A'.$origin.'(?::[0-9]+)?\z#', $base) || filter_var($base, FILTER_VALIDATE_URL) === false
-            || ($this->mode->isLive() && in_array(strtolower(parse_url($base, PHP_URL_HOST)), ['localhost', '127.0.0.1'], true))) {
+        $configuredBase = $override ?? $this->testFallback($this->baseUrl, $this->legacyTestBaseUrl);
+        $base = rtrim($configuredBase, '/');
+        $origin = $this->mode->isLive()
+            ? 'https://[a-zA-Z0-9.-]+'
+            : '(?:https://[a-zA-Z0-9.-]+|http://(?:localhost|127\.0\.0\.1))';
+
+        if (!preg_match('#\A'.$origin.'(?::[0-9]+)?\z#', $base)
+            || filter_var($base, FILTER_VALIDATE_URL) === false
+            || ($this->mode->isLive() && in_array(
+                strtolower((string) parse_url($base, PHP_URL_HOST)),
+                ['localhost', '127.0.0.1'],
+                true
+            ))) {
             throw new \LogicException('L’origine de retour Stripe est invalide pour le mode configuré.');
         }
 

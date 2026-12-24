@@ -19,6 +19,18 @@ class GiftCardRepository extends ServiceEntityRepository
         parent::__construct($registry, GiftCard::class);
     }
 
+    public function findForMode(StripeMode $mode, string $code): ?GiftCard
+    {
+        return $this->createQueryBuilder('card')
+            ->leftJoin(Payment::class, 'payment', 'WITH', 'payment.giftCard = card')
+            ->where('card.code = :code')
+            ->andWhere('payment.id IS NULL OR payment.stripeMode = :mode')
+            ->setParameter('code', $code)
+            ->setParameter('mode', $mode->value)
+            ->getQuery()
+            ->getOneOrNullResult();
+    }
+
     public function adminQuery(StripeMode $mode, string $code): QueryBuilder
     {
         $query = $this->createQueryBuilder('card')

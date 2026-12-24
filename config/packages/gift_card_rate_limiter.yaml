@@ -8,3 +8,18 @@ framework:
             policy: sliding_window
             limit: 3
             interval: '1 hour'
+
+        gift_card_api_ip:
+            policy: sliding_window
+            limit: 600
+            interval: '1 minute'
+
+        gift_card_api_checkout:
+            policy: sliding_window
+            limit: 10
+            interval: '1 hour'
+
+        gift_card_api_debit:
+            policy: sliding_window
+            limit: 60
+            interval: '1 hour'

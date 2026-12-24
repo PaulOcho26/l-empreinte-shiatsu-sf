@@ -20,9 +20,9 @@ final class GiftCardCheckout
     ) {
     }
 
-    public function start(string $key): ?string
+    public function start(string $key, ?string $returnBaseUrl = null): ?string
     {
-        $canStart = $this->payments->withLockedGiftCardPurchase($key, $this->configuration->mode, function (Payment $payment): bool {
+        $canStart = $this->payments->withLockedGiftCardPurchase($key, $this->configuration->mode, function (Payment $payment) use ($returnBaseUrl): bool {
             if ($payment->getGiftCardPaymentStatus() !== Status::PENDING || $payment->getStripeCheckoutSessionId() !== null) {
                 return true;
             }
@@ -35,7 +35,7 @@ final class GiftCardCheckout
                 $this->configuration->apiKey();
                 $this->configuration->webhookSecret();
             }
-            $this->configuration->returnBaseUrl();
+            $this->configuration->returnBaseUrl($returnBaseUrl);
             $payment->markCheckoutStarted(new \DateTimeImmutable());
 
             return true;
@@ -47,7 +47,7 @@ final class GiftCardCheckout
             return null;
         }
 
-        return $this->payments->withLockedGiftCardPurchase($key, $this->configuration->mode, function (Payment $payment) use ($key): ?string {
+        return $this->payments->withLockedGiftCardPurchase($key, $this->configuration->mode, function (Payment $payment) use ($key, $returnBaseUrl): ?string {
             if ($payment->getGiftCardPaymentStatus() !== Status::PENDING) {
                 return null;
             }
@@ -64,7 +64,7 @@ final class GiftCardCheckout
                 throw new \DomainException('La création du paiement ne peut plus être reprise.');
             }
 
-            $returnUrl = $this->configuration->returnBaseUrl() . '/cartes-cadeaux/' . $key . '/retour';
+            $returnUrl = $this->configuration->returnBaseUrl($returnBaseUrl) . '/cartes-cadeaux/' . $key . '/retour';
             $parameters = [
                 'mode' => 'payment',
                 'allowed_payment_method_types' => ['card'],
