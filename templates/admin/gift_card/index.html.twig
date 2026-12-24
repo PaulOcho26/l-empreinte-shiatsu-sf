@@ -23,7 +23,8 @@
                     <thead><tr class="border-b border-zen-ink/20">
                         <th scope="col" class="p-3">Code</th>
                         <th scope="col" class="p-3">Bénéficiaire</th>
-                        <th scope="col" class="p-3">Montant</th>
+                        <th scope="col" class="p-3">Montant initial</th>
+                        <th scope="col" class="p-3">Solde restant</th>
                         <th scope="col" class="p-3">Achat</th>
                         <th scope="col" class="p-3">Statut</th>
                     </tr></thead>
@@ -33,6 +34,7 @@
                                 <td class="p-3"><a class="font-mono text-sm underline" href="{{ path('app_admin_gift_card_show', {id: card.id}) }}">{{ card.code }}</a></td>
                                 <td class="p-3">{{ card.recipientName }}</td>
                                 <td class="whitespace-nowrap p-3">{{ card.amount|number_format(2, ',', ' ') }} €</td>
+                                <td class="whitespace-nowrap p-3">{{ card.remainingAmountCents is not null ? (card.remainingAmountCents / 100)|number_format(2, ',', ' ') ~ ' €' : '—' }}</td>
                                 <td class="p-3">{{ card.createdAt|date('d/m/Y') }}</td>
                                 <td class="whitespace-nowrap p-3">{{ card.effectiveStatus.label() }}</td>
                             </tr>

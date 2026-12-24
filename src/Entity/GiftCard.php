@@ -27,6 +27,10 @@ class GiftCard
     )]
     private ?string $amount = null;
 
+    #[ORM\Column(type: Types::BIGINT)]
+    private ?string $remainingAmountCents = null;
+
+
     #[ORM\Column(length: 255)]
     #[Assert\NotBlank(message: 'Saisissez votre nom.')]
     #[Assert\Length(max: 120)]
@@ -91,6 +95,39 @@ class GiftCard
     public function setAmount(?string $amount): static
     {
         $this->amount = $amount;
+        return $this;
+    }
+
+    public function getAmountCents(): ?int
+    {
+        if ($this->amount === null || !preg_match('/\A([0-9]+)(?:\.([0-9]{1,2}))?\z/', $this->amount, $matches)) {
+            return null;
+        }
+
+        return (int) $matches[1] * 100 + (int) str_pad($matches[2] ?? '', 2, '0');
+    }
+
+    public function getRemainingAmountCents(): ?int
+    {
+        return $this->remainingAmountCents === null ? null : (int) $this->remainingAmountCents;
+    }
+
+    public function hasBeenDebited(): bool
+    {
+        $initial = $this->getAmountCents();
+        $remaining = $this->getRemainingAmountCents();
+
+        return $initial !== null && $remaining !== null && $remaining < $initial;
+    }
+
+    public function setRemainingAmountCents(int $cents): static
+    {
+        if ($cents < 0) {
+            throw new \InvalidArgumentException('Le solde ne peut pas être négatif.');
+        }
+
+        $this->remainingAmountCents = (string) $cents;
+
         return $this;
     }
 

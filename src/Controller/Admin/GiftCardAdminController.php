@@ -7,6 +7,7 @@ use App\Entity\GiftCardDelivery;
 use App\Entity\GiftCardOperation;
 use App\Entity\Payment;
 use App\Enum\GiftCardRefundResult;
+use App\Enum\GiftCardConsumptionResult;
 use App\Enum\GiftCardStatus;
 use App\Repository\GiftCardRepository;
 use App\Repository\PaymentRepository;
@@ -61,6 +62,8 @@ final class GiftCardAdminController extends AbstractController
             'delivery' => $em->find(GiftCardDelivery::class, ['card' => $card->getId()]),
             'history' => $em->getRepository(GiftCardOperation::class)
                 ->findBy(['card' => $card], ['createdAt' => 'DESC', 'id' => 'DESC']),
+            'consumeRequestKey' => bin2hex(random_bytes(16)),
+            'balanceExpected' => $card->getRemainingAmountCents(),
         ]);
     }
 
@@ -100,22 +103,50 @@ final class GiftCardAdminController extends AbstractController
     {
         $this->checkActionToken($request, 'consume_gift_card_', $card);
 
-        try {
-            $status = $giftCards->consume($card, $this->getUser()->getUserIdentifier());
-        } catch (ApiErrorException|\LogicException) {
-            $this->addFlash('error', 'Vérification Stripe indisponible. La carte n’a pas été utilisée.');
+        $amountInput = trim($request->request->getString('amount'));
+        $expectedInput = $request->request->getString('balance_expected');
+        $requestKey = $request->request->getString('request_key');
+
+        if (!preg_match('/\\A([0-9]{1,8})(?:[.,]([0-9]{1,2}))?\\z/', $amountInput, $matches)
+            || !preg_match('/\\A[0-9]{1,12}\\z/', $expectedInput)
+            || !preg_match('/\\A[a-f0-9]{32}\\z/', $requestKey)) {
+            $this->addFlash('error', 'Montant ou données du formulaire invalides.');
 
             return $this->redirectToRoute('app_admin_gift_card_show', ['id' => $card->getId()], Response::HTTP_SEE_OTHER);
         }
-        $message = match ($status) {
-            null => throw $this->createNotFoundException(),
-            GiftCardStatus::AVAILABLE => 'La carte cadeau a été utilisée.',
-            GiftCardStatus::USED => 'Cette carte cadeau a déjà été utilisée.',
-            GiftCardStatus::EXPIRED => 'Cette carte cadeau est expirée.',
-            GiftCardStatus::REFUNDING => 'Cette carte est bloquée pendant le remboursement.',
-            GiftCardStatus::REFUNDED => 'Cette carte cadeau a été remboursée.',
+
+        $amountCents = (int) $matches[1] * 100 + (int) str_pad($matches[2] ?? '', 2, '0');
+        $expectedBalanceCents = (int) $expectedInput;
+
+        if ($amountCents <= 0 || $expectedBalanceCents <= 0) {
+            $this->addFlash('error', 'Le montant à débiter doit être supérieur à zéro.');
+
+            return $this->redirectToRoute('app_admin_gift_card_show', ['id' => $card->getId()], Response::HTTP_SEE_OTHER);
+        }
+
+        try {
+            $result = $giftCards->consume(
+                $card,
+                $amountCents,
+                $expectedBalanceCents,
+                $requestKey,
+                $this->getUser()->getUserIdentifier(),
+            );
+        } catch (ApiErrorException|\LogicException) {
+            $this->addFlash('error', 'Vérification Stripe indisponible. La carte n’a pas été débitée.');
+
+            return $this->redirectToRoute('app_admin_gift_card_show', ['id' => $card->getId()], Response::HTTP_SEE_OTHER);
+        }
+
+        [$type, $message] = match ($result) {
+            GiftCardConsumptionResult::DEBITED => ['success', 'Le montant a été débité. Le solde restant est mis à jour.'],
+            GiftCardConsumptionResult::SETTLED => ['success', 'La carte cadeau est entièrement utilisée.'],
+            GiftCardConsumptionResult::ALREADY_RECORDED => ['info', 'Cette demande a déjà été enregistrée ; aucun second débit n’a été effectué.'],
+            GiftCardConsumptionResult::STALE_FORM => ['warning', 'Le solde a changé depuis l’ouverture du formulaire. Vérifiez le solde actuel avant de recommencer.'],
+            GiftCardConsumptionResult::INSUFFICIENT_BALANCE => ['error', 'Le montant demandé dépasse le solde disponible.'],
+            GiftCardConsumptionResult::UNAVAILABLE => ['error', 'Cette carte ne peut pas être débitée actuellement.'],
         };
-        $this->addFlash($status === GiftCardStatus::AVAILABLE ? 'success' : 'info', $message);
+        $this->addFlash($type, $message);
 
         return $this->redirectToRoute('app_admin_gift_card_show', ['id' => $card->getId()], Response::HTTP_SEE_OTHER);
     }

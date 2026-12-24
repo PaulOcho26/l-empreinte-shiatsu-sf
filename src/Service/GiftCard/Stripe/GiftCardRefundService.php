@@ -49,7 +49,7 @@ final class GiftCardRefundService
             if ($payment->getGiftCardPaymentStatus() === PaymentStatus::REFUNDED) {
                 return Result::ALREADY_REFUNDED;
             }
-            if ($card->getStatus() === CardStatus::USED) {
+            if ($card->getStatus() === CardStatus::USED || $card->hasBeenDebited()) {
                 $this->log($card, 'Remboursement refusé : carte utilisée', $actor);
 
                 return Result::USED;
@@ -92,6 +92,11 @@ final class GiftCardRefundService
                 }
                 if ($payment->getGiftCardPaymentStatus() === PaymentStatus::REFUNDED) {
                     return Result::CONFIRMED;
+                }
+                if ($card->getStatus() === CardStatus::USED || $card->hasBeenDebited()) {
+                    $this->log($card, 'Remboursement refusé : carte débitée avant envoi Stripe', $actor);
+
+                    return Result::USED;
                 }
 
                 $attempt = $payment->getRefundAttemptKey();
@@ -237,9 +242,12 @@ final class GiftCardRefundService
         }
 
         $held = $payment->hasRefundHold();
-        if ($card->getStatus() === CardStatus::USED) {
+        if (($card->getStatus() === CardStatus::USED || $card->hasBeenDebited()) && ($succeeded + $pending > 0 || $fullyRefunded || $wasRefunded)) {
             if (($succeeded + $pending > 0 && $before === 0) || ($fullyRefunded && !$wasRefunded)) {
                 $this->log($card, 'Conflit : remboursement Stripe après utilisation', null, $eventRefundId);
+            }
+            if ($card->getStatus() !== CardStatus::USED) {
+                $card->setStatus($fullyRefunded || $wasRefunded ? CardStatus::REFUNDED : CardStatus::REFUNDING);
             }
         } elseif ($fullyRefunded || $wasRefunded) {
             if (!$wasRefunded) {

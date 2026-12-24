@@ -6,6 +6,7 @@ use App\Entity\GiftCard;
 use App\Entity\GiftCardOperation;
 use App\Entity\Payment;
 use App\Enum\GiftCardPaymentStatus;
+use App\Enum\GiftCardConsumptionResult;
 use App\Enum\GiftCardStatus;
 use App\Repository\PaymentRepository;
 use App\Service\GiftCard\Stripe\StripeConfiguration;
@@ -131,6 +132,11 @@ final class GiftCardService
             ->setCode(strtoupper(bin2hex(random_bytes(16))))
             ->setCreatedAt($now)
             ->setExpiresAt($expiresAt);
+        $initialBalance = $card->getAmountCents();
+        if ($initialBalance === null || $initialBalance <= 0) {
+            throw new \LogicException('Le montant initial de la carte cadeau est invalide.');
+        }
+        $card->setRemainingAmountCents($initialBalance);
         $card->setPurchaserName($details['purchaserName']);
         $card->setPurchaserEmail($details['purchaserEmail']);
         $card->setStatus(GiftCardStatus::AVAILABLE);
@@ -139,48 +145,122 @@ final class GiftCardService
         $payment->setGiftCard($card);
     }
 
-    /** Returns the status observed under lock before any transition. */
-    public function consume(GiftCard $card, ?string $actor = null): ?GiftCardStatus
-    {
+    /**
+     * Débite une carte sous verrou, avec protection contre les relectures
+     * et les formulaires dont le solde affiché est devenu obsolète.
+     */
+    public function consume(
+        GiftCard $card,
+        int $amountCents,
+        int $expectedBalanceCents,
+        string $requestKey,
+        ?string $actor = null,
+    ): GiftCardConsumptionResult {
+        if ($amountCents <= 0
+            || $expectedBalanceCents < 0
+            || !preg_match('/\A[a-f0-9]{32}\z/', $requestKey)) {
+            return GiftCardConsumptionResult::UNAVAILABLE;
+        }
+
         $purchase = $this->payments->findOneBy(['giftCard' => $card]);
+
         if ($purchase === null) {
-            return $this->entityManager->wrapInTransaction(function () use ($card, $actor): GiftCardStatus {
+            return $this->entityManager->wrapInTransaction(function () use (
+                $card, $amountCents, $expectedBalanceCents, $requestKey, $actor
+            ): GiftCardConsumptionResult {
                 $this->entityManager->refresh($card, LockMode::PESSIMISTIC_WRITE);
 
-                return $this->consumeLocked($card, $actor);
+                return $this->consumeLocked(
+                    $card, $amountCents, $expectedBalanceCents, $requestKey, $actor
+                );
             });
         }
+
         if ($purchase->getStripeMode() !== $this->stripe->mode) {
-            return null;
+            return GiftCardConsumptionResult::UNAVAILABLE;
         }
 
-        return $this->payments->withLockedGiftCardPurchase(
+        $result = $this->payments->withLockedGiftCardPurchase(
             $purchase->getGiftCardRequestKey(),
             $this->stripe->mode,
-            function (Payment $payment) use ($actor): ?GiftCardStatus {
+            function (Payment $payment) use (
+                $amountCents, $expectedBalanceCents, $requestKey, $actor
+            ): GiftCardConsumptionResult {
                 $card = $payment->getGiftCard();
                 if ($card === null) {
-                    return null;
+                    return GiftCardConsumptionResult::UNAVAILABLE;
                 }
+
+                // Cette réconciliation verrouille et rafraîchit déjà la carte.
                 $this->refunds->reconcile($payment);
 
-                return $this->consumeLocked($card, $actor);
+                return $this->consumeLocked(
+                    $card, $amountCents, $expectedBalanceCents, $requestKey, $actor
+                );
             },
         );
+
+        return $result ?? GiftCardConsumptionResult::UNAVAILABLE;
     }
 
-    private function consumeLocked(GiftCard $card, ?string $actor): GiftCardStatus
-    {
-        $status = $card->getEffectiveStatus();
-        if ($status === GiftCardStatus::AVAILABLE) {
-            $card->setStatus(GiftCardStatus::USED);
-            $this->entityManager->persist(new GiftCardOperation($card, 'Carte utilisée', $actor));
-        } elseif (in_array($status, [GiftCardStatus::REFUNDING, GiftCardStatus::REFUNDED], true)) {
-            $this->entityManager->persist(new GiftCardOperation($card, 'Utilisation refusée : remboursement', $actor));
-        } elseif ($status === GiftCardStatus::EXPIRED) {
-            $card->setStatus(GiftCardStatus::EXPIRED);
+    private function consumeLocked(
+        GiftCard $card,
+        int $amountCents,
+        int $expectedBalanceCents,
+        string $requestKey,
+        ?string $actor,
+    ): GiftCardConsumptionResult {
+        $operations = $this->entityManager->getRepository(GiftCardOperation::class);
+
+        // Le verrou sur la carte sérialise les demandes concurrentes.
+        if ($operations->findOneBy(['card' => $card, 'requestKey' => $requestKey]) !== null) {
+            return GiftCardConsumptionResult::ALREADY_RECORDED;
         }
 
-        return $status;
+        $status = $card->getEffectiveStatus();
+        if ($status === GiftCardStatus::EXPIRED) {
+            $card->setStatus(GiftCardStatus::EXPIRED);
+
+            return GiftCardConsumptionResult::UNAVAILABLE;
+        }
+        if ($status !== GiftCardStatus::AVAILABLE) {
+            return GiftCardConsumptionResult::UNAVAILABLE;
+        }
+
+        $balance = $card->getRemainingAmountCents();
+        if ($balance === null || $balance <= 0) {
+            return GiftCardConsumptionResult::UNAVAILABLE;
+        }
+
+        if ($balance !== $expectedBalanceCents) {
+            return GiftCardConsumptionResult::STALE_FORM;
+        }
+
+        if ($amountCents > $balance) {
+            return GiftCardConsumptionResult::INSUFFICIENT_BALANCE;
+        }
+
+        $newBalance = $balance - $amountCents;
+        $card->setRemainingAmountCents($newBalance);
+
+        $settled = $newBalance === 0;
+        if ($settled) {
+            $card->setStatus(GiftCardStatus::USED);
+        }
+
+        $this->entityManager->persist(new GiftCardOperation(
+            $card,
+            $settled ? 'Carte utilisée' : 'Utilisation partielle',
+            $actor,
+            null,
+            $amountCents,
+            $newBalance,
+            $requestKey,
+        ));
+
+        return $settled
+            ? GiftCardConsumptionResult::SETTLED
+            : GiftCardConsumptionResult::DEBITED;
     }
+
 }
