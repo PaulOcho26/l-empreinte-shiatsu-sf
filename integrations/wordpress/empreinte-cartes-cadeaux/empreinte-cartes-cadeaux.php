@@ -2,7 +2,7 @@
 /**
  * Plugin Name: L'Empreinte - Cartes cadeaux
  * Description: Achat de cartes cadeaux via l'API Symfony centrale de L'Empreinte.
- * Version: 1.0.0
+ * Version: 1.2.0
  * Requires PHP: 7.4
  * Author: L'Empreinte
  */
@@ -21,6 +21,7 @@ final class Empreinte_Gift_Cards
         add_action('init', [self::class, 'register_rewrite']);
         add_filter('query_vars', [self::class, 'query_vars']);
         add_action('template_redirect', [self::class, 'handle_return']);
+        add_action('rest_api_init', [self::class, 'register_webhook_route']);
 
         add_shortcode('empreinte_gift_card_form', [self::class, 'render_form']);
         add_shortcode('empreinte_gift_card_button', [self::class, 'render_button']);
@@ -112,6 +113,80 @@ final class Empreinte_Gift_Cards
             && is_string(EMPREINTE_GIFT_CARD_API_TOKEN)
             && preg_match('/\A[a-f0-9]{64}\z/i', EMPREINTE_GIFT_CARD_API_TOKEN)
             && preg_match('#\Ahttps://[a-z0-9.-]+(?::[0-9]+)?\z#i', rtrim(EMPREINTE_GIFT_CARD_API_URL, '/'));
+    }
+
+    /**
+     * Point d'entrée public Stripe. La signature est vérifiée par Symfony.
+     */
+    public static function register_webhook_route()
+    {
+        register_rest_route('empreinte-gift-cards/v1', '/stripe-webhook', [
+            'methods' => 'POST',
+            'callback' => [self::class, 'relay_stripe_webhook'],
+            'permission_callback' => '__return_true',
+        ]);
+    }
+
+    /**
+     * Relais serveur-à-serveur : le corps et la signature restent intacts.
+     */
+    public static function relay_stripe_webhook($request)
+    {
+        if (!self::configured()
+            || !defined('EMPREINTE_GIFT_CARD_BASIC_USER')
+            || !defined('EMPREINTE_GIFT_CARD_BASIC_PASSWORD')
+            || !is_string(EMPREINTE_GIFT_CARD_BASIC_USER)
+            || !is_string(EMPREINTE_GIFT_CARD_BASIC_PASSWORD)
+            || EMPREINTE_GIFT_CARD_BASIC_USER === ''
+            || EMPREINTE_GIFT_CARD_BASIC_PASSWORD === '') {
+            return new WP_REST_Response(['error' => 'webhook_relay_not_configured'], 503);
+        }
+
+        $body = $request->get_body();
+        $signature = $request->get_header('stripe-signature');
+
+        if (!is_string($body) || $body === '' || strlen($body) > 1048576) {
+            return new WP_REST_Response(['error' => 'invalid_payload'], 400);
+        }
+
+        if (!is_string($signature) || $signature === '' || strlen($signature) > 4096) {
+            return new WP_REST_Response(['error' => 'missing_or_invalid_signature'], 400);
+        }
+
+        $url = rtrim(EMPREINTE_GIFT_CARD_API_URL, '/') .
+            '/webhooks/stripe/cartes-cadeaux';
+
+        $response = wp_remote_request($url, [
+            'method' => 'POST',
+            'timeout' => 7,
+            'redirection' => 0,
+            'sslverify' => true,
+            'headers' => [
+                'Authorization' => 'Basic ' . base64_encode(
+                    EMPREINTE_GIFT_CARD_BASIC_USER . ':' . EMPREINTE_GIFT_CARD_BASIC_PASSWORD
+                ),
+                'Stripe-Signature' => $signature,
+                'Content-Type' => 'application/json',
+                'Accept' => 'application/json',
+            ],
+            'body' => $body,
+        ]);
+
+        if (is_wp_error($response)) {
+            return new WP_REST_Response(['error' => 'webhook_upstream_unavailable'], 503);
+        }
+
+        $status = wp_remote_retrieve_response_code($response);
+
+        if ($status === 204) {
+            return new WP_REST_Response(null, 204);
+        }
+
+        if ($status === 400) {
+            return new WP_REST_Response(['error' => 'invalid_stripe_signature'], 400);
+        }
+
+        return new WP_REST_Response(['error' => 'webhook_upstream_unavailable'], 503);
     }
 
     /**
