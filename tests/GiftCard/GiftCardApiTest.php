@@ -433,7 +433,7 @@ final class GiftCardApiTest extends WebTestCase
     {
         $server = [
             'REMOTE_ADDR' => $ip,
-            'HTTP_AUTHORIZATION' => 'Bearer '.self::API_TOKEN,
+            'HTTP_X_GIFT_CARD_API_TOKEN' => self::API_TOKEN,
         ];
 
         if ($json) {

@@ -349,10 +349,21 @@ final class GiftCardApiController
             return new JsonResponse(['error' => 'api_not_configured'], 503);
         }
 
-        $authorization = $request->headers->get('Authorization');
-        if (!is_string($authorization)
-            || !preg_match('/\ABearer\s+(.+)\z/i', $authorization, $matches)
-            || !hash_equals($this->apiToken, $matches[1])) {
+        // WordPress franchit la protection Basic Auth de l'hébergement.
+        // Son jeton applicatif est transmis dans un en-tête distinct.
+        $providedToken = $request->headers->get('X-Gift-Card-Api-Token');
+
+        // Compatibilité avec les clients Bearer existants.
+        if (!is_string($providedToken) || $providedToken === '') {
+            $authorization = $request->headers->get('Authorization');
+            if (is_string($authorization)
+                && preg_match('/\\ABearer\\s+(.+)\\z/i', $authorization, $matches) === 1) {
+                $providedToken = $matches[1];
+            }
+        }
+
+        if (!is_string($providedToken)
+            || !hash_equals($this->apiToken, $providedToken)) {
             return new JsonResponse(
                 ['error' => 'unauthorized'],
                 401,
