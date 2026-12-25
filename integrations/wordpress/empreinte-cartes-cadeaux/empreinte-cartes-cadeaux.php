@@ -260,7 +260,18 @@ final class Empreinte_Gift_Cards
         ?>
         <div class="empreinte-gc-wrap">
             <h2>Offrir une carte cadeau</h2>
-            <p>Offrez un moment de bien-être et de détente avec une carte cadeau L’Empreinte.</p>
+            <p>Offrez un moment de bien-être et de détente avec une carte cadeau à valoir sur les séances de Shiatsu.</p>
+            <p>Choisissez librement le montant de votre cadeau, indiquez le nom du bénéficiaire et ajoutez un message personnel pour accompagner votre attention.</p>
+            <div class="empreinte-gc-howto">
+                <h3>Votre carte cadeau en quelques étapes</h3>
+                <ul>
+                    <li>Choisissez le montant.</li>
+                    <li>Renseignez vos coordonnées et le nom du bénéficiaire.</li>
+                    <li>Personnalisez votre cadeau avec un message, si vous le souhaitez.</li>
+                    <li>Consultez et acceptez les conditions générales de vente.</li>
+                    <li>Procédez au paiement sécurisé.</li>
+                </ul>
+            </div>
 
             <?php if ($error): ?>
                 <div class="empreinte-gc-message empreinte-gc-error">
@@ -301,8 +312,14 @@ final class Empreinte_Gift_Cards
                 </label>
 
                 <button class="empreinte-gc-submit" type="submit">Commander et payer</button>
-                <p class="empreinte-gc-secure">Paiement sécurisé via Stripe. Votre carte est créée et son solde suivi par L’Empreinte.</p>
+                <p class="empreinte-gc-secure">Le paiement est traité par Stripe. Votre carte est créée après confirmation du paiement et son solde est suivi par L’Empreinte.</p>
             </form>
+            <div class="empreinte-gc-delivery">
+                <h3>Après confirmation du paiement</h3>
+                <p>Votre carte cadeau est créée automatiquement. Son document PDF vous est envoyé par e-mail. Vous pourrez l'imprimer ou le transmettre à son bénéficiaire.</p>
+                <p>La carte est valable six mois à compter de son émission. Les conditions complètes sont consultables dans les CGV avant votre commande.</p>
+                <p class="empreinte-gc-signature">Un cadeau simple à offrir, un moment précieux à recevoir.</p>
+            </div>
         </div>
         <?php
         return ob_get_clean();
